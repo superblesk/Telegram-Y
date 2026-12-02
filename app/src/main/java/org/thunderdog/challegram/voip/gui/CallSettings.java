@@ -196,6 +196,6 @@ public class CallSettings {
       );
       return;
     }
-    setSpeakerMode(isSpeakerModeEnabled() ? SPEAKER_MODE_EARPIECE : SPEAKER_MODE_SPEAKER_DEFAULT);
+    setSpeakerMode(isSpeakerModeEnabled() ? SPEAKER_MODE_EARPIECE : SPEAKER_MODE_SPEAKER);
   }
 }

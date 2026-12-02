@@ -218,11 +218,19 @@ public class VoIPTextureView extends FrameLayout {
     return shape;
   }
 
+  private boolean rendererCameraModeApplied;
+
   public void setIsCamera(boolean isCamera) {
-    renderer.setMirror(isCamera);
-    renderer.setIsCamera(isCamera);
-    this.isCamera = isCamera;
-    imageView.setVisibility(isCamera ? View.VISIBLE : View.GONE);
+    if (!rendererCameraModeApplied || this.isCamera != isCamera) {
+      rendererCameraModeApplied = true;
+      this.isCamera = isCamera;
+      renderer.setIsCamera(isCamera);
+      if (!isCamera) {
+        imageView.setVisibility(View.GONE);
+      } else if (!isFirstFrameRendered) {
+        imageView.setVisibility(View.VISIBLE);
+      }
+    }
   }
 
   public void showWaitFrame() {

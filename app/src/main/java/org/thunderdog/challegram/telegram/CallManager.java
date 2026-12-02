@@ -820,9 +820,9 @@ debugCall id:long debug:string = Ok;
               settings = new CallSettings(context.tdlib(), createdCallId);
             }
             TGCallService service = TGCallService.currentInstance();
-            boolean hasHeadset = service != null ? service.isAnyHeadsetConnected() : TGCallService.hasAnyHeadsetConnected(context.context());
+            boolean hasHeadset = service != null ? service.isAnyHeadsetConnected() : TGCallService.hasAnyHeadsetConnected(AppContext.get());
             if (!hasHeadset) {
-              settings.setSpeakerMode(CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT);
+              settings.setSpeakerMode(CallSettings.SPEAKER_MODE_SPEAKER);
             }
             settings.setCameraFrontFacing(cameraFrontFacing);
             settings.setCameraSharing(true);

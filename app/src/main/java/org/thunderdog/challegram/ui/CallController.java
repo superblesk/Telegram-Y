@@ -1249,10 +1249,6 @@ public class CallController extends ViewController<CallController.Arguments> imp
           callSettings = new CallSettings(tdlib, call.id);
         }
         callSettings.setCameraFrontFacing(!callSettings.isCameraFrontFacing());
-        if (preCallCameraPreview != null && preCallCameraPreview.getView().getVisibility() == View.VISIBLE) {
-          startPreCallCameraPreview(callSettings.isCameraFrontFacing());
-        }
-        currentUserTextureView.renderer.setMirror(callSettings.isCameraFrontFacing());
       }
     } else if (viewId == R.id.btn_screenCapture) {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
@@ -1366,8 +1362,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
     flipCameraButtonView.setIcon(!callSettings.isCameraFrontFacing() ? R.drawable.baseline_camera_rear_24 : R.drawable.baseline_camera_front_24);
     flipCameraButtonView.invalidate();
 
-    currentUserTextureView.renderer.setMirror(callSettings.isCameraFrontFacing() && isCameraSharing);
     currentUserTextureView.setIsCamera(isCameraSharing);
+    currentUserTextureView.renderer.setMirror(callSettings.isCameraFrontFacing() && isCameraSharing);
     currentUserTextureView.setIsScreencast(isScreenSharing);
 
     if (isCameraSharing && localState != VoIPFloatingLayout.STATE_GONE) {
@@ -1795,11 +1791,18 @@ public class CallController extends ViewController<CallController.Arguments> imp
     setButtonsVisible(isEnded || (!TD.isFinished(call) && !isIncoming), isFocused());
     muteButtonView.setVisibility(isEnded ? View.INVISIBLE : View.VISIBLE);
     speakerButtonView.setVisibility(isEnded ? View.INVISIBLE : View.VISIBLE);
+    if (isEnded) {
+      videoButtonContainer.setVisibility(View.GONE);
+      flipCameraButtonContainer.setVisibility(View.GONE);
+      otherOptionsContainer.setVisibility(View.GONE);
+      messageButtonContainer.setVisibility(View.VISIBLE);
+    }
     updateEmoji();
     updateFlashing();
     updateCallStrength();
     updateUiAutoHide();
     updateKeepScreenOn();
+    updateVideoOrientation();
   }
 
   private boolean hadFocus;
@@ -2155,15 +2158,56 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   public void replaceCall (TdApi.Call call) {
     tdlib.cache().unsubscribeFromCallUpdates(this.call.id, this);
+    stopPreCallCameraPreview();
+    if (boundVideoService != null) {
+      boundVideoService.clearUiVideoCallbacks();
+      boundVideoService = null;
+    }
+    if (currentUserTextureView != null) {
+      currentUserTextureView.stopCapturing();
+    }
+    if (callingUserTextureView != null) {
+      callingUserTextureView.stopCapturing();
+      callingUserTextureView.setVisibility(View.GONE);
+      callingUserTextureView.setAlpha(1f);
+    }
+    releaseMiniRenderer();
+    if (currentUserCameraFloatingLayout != null) {
+      currentUserCameraFloatingLayout.setVisibility(View.GONE);
+      currentUserCameraFloatingLayout.setTag(VoIPFloatingLayout.STATE_GONE);
+    }
+    if (callingUserMiniFloatingLayout != null) {
+      callingUserMiniFloatingLayout.setVisibility(View.GONE);
+      callingUserMiniFloatingLayout.setTag(null);
+    }
+    cachedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
+    cachedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
+    lastSyncedCameraSharing = false;
+    lastSyncedScreenSharing = false;
+    lastSyncedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
+    lastSyncedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
+
     previousCallState = null;
     updateCall(call);
     this.callSettings = tdlib.cache().getCallSettings(call.id);
+    updateCallButtons();
     if (this.callSettings != null) {
-      updateCallButtons();
       syncVideoUiFromSettings(false);
+      if (!isCallReady() && this.callSettings.isCameraSharing() && !TD.isFinished(call)) {
+        startPreCallCameraPreview(this.callSettings.isCameraFrontFacing());
+      }
+    } else {
+      videoButtonContainer.setVisibility(View.GONE);
+      flipCameraButtonContainer.setVisibility(View.GONE);
+      otherOptionsContainer.setVisibility(View.GONE);
+      messageButtonContainer.setVisibility(View.VISIBLE);
     }
     tdlib.cache().subscribeToCallUpdates(call.id, this);
     tdlib.context().calls().acknowledgeCurrentCall(call.id);
+    TGCallService service = TGCallService.currentInstance();
+    if (service != null) {
+      setupVideoFrameListeners(service);
+    }
     updateCallState();
   }
 
