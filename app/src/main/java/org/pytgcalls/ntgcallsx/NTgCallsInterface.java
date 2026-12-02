@@ -10,12 +10,16 @@ import android.view.WindowManager;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import org.drinkless.tdlib.TdApi;
+import io.github.pytgcalls.ConnectionChangeCallback;
 import io.github.pytgcalls.ConnectionInfo;
 import io.github.pytgcalls.ConnectionKind;
 import io.github.pytgcalls.ConnectionState;
 import io.github.pytgcalls.FramesCallback;
 import io.github.pytgcalls.NTgCalls;
 import io.github.pytgcalls.RemoteSourceChangeCallback;
+import io.github.pytgcalls.SignalingDataCallback;
+import io.github.pytgcalls.StreamEndCallback;
+import io.github.pytgcalls.devices.JavaVideoCapturerModule;
 import io.github.pytgcalls.exceptions.ConnectionException;
 import io.github.pytgcalls.exceptions.ConnectionNotFoundException;
 import io.github.pytgcalls.media.AudioDescription;
@@ -54,10 +58,18 @@ public class NTgCallsInterface implements CallInterface {
   private static final int AUTO_DETECT = -1;
   private final Tdlib tdlib;
   private final TdApi.Call call;
+  private final Object captureLock = new Object();
+  private @Nullable VideoDescription activeCamera;
+  private @Nullable VideoDescription activeScreen;
   private volatile boolean destroying;
+  private volatile boolean everConnected;
+  private volatile boolean reconnecting;
 
   private static final FramesCallback NO_OP_FRAMES = (callId, mode, device, frames) -> { };
   private static final RemoteSourceChangeCallback NO_OP_REMOTE_SOURCE = (callId, source) -> { };
+  private static final StreamEndCallback NO_OP_STREAM_END = (callId, type, device) -> { };
+  private static final SignalingDataCallback NO_OP_SIGNALING = (callId, data) -> { };
+  private static final ConnectionChangeCallback NO_OP_CONNECTION = (callId, state) -> { };
 
   public NTgCallsInterface (Tdlib tdlib, TdApi.Call call, TdApi.CallStateReady state, ConnectionStateListener listener, boolean forceTcp) throws ConnectionException, FileNotFoundException {
     this.tdlib = tdlib;
@@ -83,14 +95,21 @@ public class NTgCallsInterface implements CallInterface {
         return; // local hangup already in progress
       }
       if (callNetworkState.state == ConnectionState.CONNECTED) {
+        everConnected = true;
+        reconnecting = false;
         listener.onConnectionStateChanged(null, CallState.ESTABLISHED);
+      } else if (callNetworkState.state == ConnectionState.CONNECTING) {
+        if (everConnected) {
+          reconnecting = true;
+          listener.onConnectionStateChanged(null, CallState.RECONNECTING);
+        }
       } else if (callNetworkState.state == ConnectionState.FAILED ||
         callNetworkState.state == ConnectionState.TIMEOUT ||
         callNetworkState.state == ConnectionState.CLOSED) {
+        reconnecting = false;
         // CLOSED also arrives for a remote disconnect, after which NTgCalls removes the call.
         listener.onConnectionStateChanged(null, CallState.FAILED);
       }
-      // CONNECTING is a normal transition.
     });
     micDescription = new AudioDescription(
       MediaSource.DEVICE,
@@ -100,79 +119,90 @@ public class NTgCallsInterface implements CallInterface {
       true
     );
     ntgcalls.createP2pCall(CALL_ID);
-    ntgcalls.setStreamSources(
-      CALL_ID,
-      StreamMode.CAPTURE,
-      new MediaDescription(
-        micDescription,
-        null,
-        null,
-        null
-      )
-    );
-    ntgcalls.setStreamSources(
-      CALL_ID,
-      StreamMode.PLAYBACK,
-      new MediaDescription(
-        new AudioDescription(
-          MediaSource.DEVICE,
-          48000,
-          2,
-          devices.speaker.get(0).metadata,
-          true
-        ),
-        null,
-        new VideoDescription(
-          MediaSource.EXTERNAL,
-          AUTO_DETECT,
-          AUTO_DETECT,
-          30,
-          "",
-          true,
-          Format.I420
-        ),
-        null
-      )
-    );
-    ntgcalls.skipExchange(CALL_ID, state.encryptionKey, call.isOutgoing);
-    var rtcServers = Arrays.stream(state.servers)
-      .map(server -> {
-        if (server.type instanceof TdApi.CallServerTypeWebrtc webrtc) {
-          return new RTCServer(
-            server.id,
-            server.ipAddress,
-            server.ipv6Address,
-            server.port,
-            webrtc.username,
-            webrtc.password,
-            webrtc.supportsTurn,
-            webrtc.supportsStun,
-            forceTcp,
-            null
-          );
-        } else {
-          var reflector = (TdApi.CallServerTypeTelegramReflector) server.type;
-          return new RTCServer(
-            server.id,
-            server.ipAddress,
-            server.ipv6Address,
-            server.port,
-            null,
-            null,
-            true,
-            false,
-            forceTcp || reflector.isTcp,
-            reflector.peerTag
-          );
-        }
-      }).collect(Collectors.toList());
-    ntgcalls.connectP2p(
-      CALL_ID,
-      rtcServers,
-      List.of(state.protocol.libraryVersions),
-      state.allowP2p,
-      TextUtils.isEmpty(state.customParameters) ? null : state.customParameters
-    );
+    try {
+      ntgcalls.setStreamSources(
+        CALL_ID,
+        StreamMode.CAPTURE,
+        new MediaDescription(
+          micDescription,
+          null,
+          null,
+          null
+        )
+      );
+      VideoDescription remoteVideoDescription = new VideoDescription(
+        MediaSource.EXTERNAL,
+        AUTO_DETECT,
+        AUTO_DETECT,
+        30,
+        "",
+        true,
+        Format.I420
+      );
+      ntgcalls.setStreamSources(
+        CALL_ID,
+        StreamMode.PLAYBACK,
+        new MediaDescription(
+          new AudioDescription(
+            MediaSource.DEVICE,
+            48000,
+            2,
+            devices.speaker.get(0).metadata,
+            true
+          ),
+          null,
+          remoteVideoDescription,
+          remoteVideoDescription
+        )
+      );
+      ntgcalls.skipExchange(CALL_ID, state.encryptionKey, call.isOutgoing);
+      var rtcServers = Arrays.stream(state.servers)
+        .map(server -> {
+          if (server.type instanceof TdApi.CallServerTypeWebrtc webrtc) {
+            return new RTCServer(
+              server.id,
+              server.ipAddress,
+              server.ipv6Address,
+              server.port,
+              webrtc.username,
+              webrtc.password,
+              webrtc.supportsTurn,
+              webrtc.supportsStun,
+              forceTcp,
+              null
+            );
+          } else {
+            var reflector = (TdApi.CallServerTypeTelegramReflector) server.type;
+            return new RTCServer(
+              server.id,
+              server.ipAddress,
+              server.ipv6Address,
+              server.port,
+              null,
+              null,
+              true,
+              false,
+              forceTcp || reflector.isTcp,
+              reflector.peerTag
+            );
+          }
+        }).collect(Collectors.toList());
+      ntgcalls.connectP2p(
+        CALL_ID,
+        rtcServers,
+        List.of(state.protocol.libraryVersions),
+        state.allowP2p,
+        TextUtils.isEmpty(state.customParameters) ? null : state.customParameters
+      );
+    } catch (Throwable t) {
+      destroying = true;
+      ntgcalls.onSignalingData(NO_OP_SIGNALING);
+      ntgcalls.onConnectionChange(NO_OP_CONNECTION);
+      try {
+        ntgcalls.stop(CALL_ID);
+      } catch (Throwable ignored) { }
+      throw t;
+    }
   }
 
   @Override
@@ -182,16 +212,29 @@ public class NTgCallsInterface implements CallInterface {
 
   @Override
   public void setFrameCallback (FramesCallback callback) {
-    ntgcalls.onFrames(callback);
+    ntgcalls.onFrames(callback != null ? callback : NO_OP_FRAMES);
   }
 
   @Override
   public void setRemoteSourceChangeCallback (RemoteSourceChangeCallback callback) {
-    ntgcalls.onRemoteSourceChange(callback);
+    ntgcalls.onRemoteSourceChange(callback != null ? callback : NO_OP_REMOTE_SOURCE);
+  }
+
+  @Override
+  public void setStreamEndCallback (StreamEndCallback callback) {
+    ntgcalls.onStreamEnd(callback != null ? callback : NO_OP_STREAM_END);
+  }
+
+  @Override
+  public boolean isReconnecting () {
+    return reconnecting;
   }
 
   @Override
   public long getCallDuration () {
+    if (!everConnected) {
+      return VoIPInstance.DURATION_UNKNOWN;
+    }
     try {
       return ntgcalls.time(CALL_ID, StreamMode.PLAYBACK) * 1000;
     } catch (ConnectionNotFoundException e) {
@@ -231,95 +274,90 @@ public class NTgCallsInterface implements CallInterface {
     }
   }
 
+  private void applyCaptureSourcesLocked () throws ConnectionNotFoundException {
+    ntgcalls.setStreamSources(
+      CALL_ID,
+      StreamMode.CAPTURE,
+      new MediaDescription(
+        micDescription,
+        null,
+        activeCamera,
+        activeScreen
+      )
+    );
+  }
+
   @Override
-  public void setCameraEnabled (boolean enabled, boolean front) {
-    try {
-      if (enabled) {
-        if (ContextCompat.checkSelfPermission(AppContext.get(), Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-          Log.w(Log.TAG_VOIP, "No camera permission, ignoring camera request");
-          return;
+  public boolean setCameraEnabled (boolean enabled, boolean front) {
+    synchronized (captureLock) {
+      try {
+        if (enabled) {
+          if (ContextCompat.checkSelfPermission(AppContext.get(), Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(Log.TAG_VOIP, "No camera permission, ignoring camera request");
+            return false;
+          }
+          var cameras = NTgCalls.getMediaDevices().camera;
+          String cameraId = findCameraId(cameras, front);
+          if (cameraId == null) {
+            Log.w(Log.TAG_VOIP, "No camera available for the call");
+            return false;
+          }
+          activeCamera = new VideoDescription(
+            MediaSource.DEVICE,
+            CAPTURE_WIDTH,
+            CAPTURE_HEIGHT,
+            30,
+            cameraId,
+            true
+          );
+        } else {
+          activeCamera = null;
         }
-        var cameras = NTgCalls.getMediaDevices().camera;
-        String cameraId = findCameraId(cameras, front);
-        if (cameraId == null) {
-          Log.w(Log.TAG_VOIP, "No camera available for the call");
-          return;
+        applyCaptureSourcesLocked();
+        return true;
+      } catch (Throwable e) {
+        Log.e(Log.TAG_VOIP, "Error setting camera", e);
+        if (enabled) {
+          activeCamera = null;
         }
-        ntgcalls.setStreamSources(
-          CALL_ID,
-          StreamMode.CAPTURE,
-          new MediaDescription(
-            micDescription,
-            null,
-            new VideoDescription(
-              MediaSource.DEVICE,
-              CAPTURE_WIDTH,
-              CAPTURE_HEIGHT,
-              30,
-              cameraId,
-              true
-            ),
-            null
-          )
-        );
-      } else {
-        ntgcalls.setStreamSources(
-          CALL_ID,
-          StreamMode.CAPTURE,
-          new MediaDescription(
-            micDescription,
-            null,
-            null,
-            null
-          )
-        );
+        return false;
       }
-    } catch (ConnectionNotFoundException e) {
-      Log.e(Log.TAG_VOIP, "Error setting camera", e);
     }
   }
 
   @Override
-  public void setScreenShareEnabled (boolean enabled) {
-    var size = getScreenCaptureSize();
-    try {
-      if (enabled) {
-        var screens = NTgCalls.getMediaDevices().screen;
-        if (screens.isEmpty()) {
-          Log.w(Log.TAG_VOIP, "No screen capture source available");
-          return;
+  public boolean setScreenShareEnabled (boolean enabled) {
+    synchronized (captureLock) {
+      try {
+        if (enabled) {
+          var size = getScreenCaptureSize();
+          var screens = NTgCalls.getMediaDevices().screen;
+          if (screens.isEmpty()) {
+            Log.w(Log.TAG_VOIP, "No screen capture source available");
+            return false;
+          }
+          activeScreen = new VideoDescription(
+            MediaSource.DESKTOP,
+            size.x,
+            size.y,
+            30,
+            screens.get(0).metadata,
+            true
+          );
+        } else {
+          activeScreen = null;
         }
-        ntgcalls.setStreamSources(
-          CALL_ID,
-          StreamMode.CAPTURE,
-          new MediaDescription(
-            micDescription,
-            null,
-            null,
-            new VideoDescription(
-              MediaSource.DESKTOP,
-              size.x,
-              size.y,
-              30,
-              screens.get(0).metadata,
-              true
-            )
-          )
-        );
-      } else {
-        ntgcalls.setStreamSources(
-          CALL_ID,
-          StreamMode.CAPTURE,
-          new MediaDescription(
-            micDescription,
-            null,
-            null,
-            null
-          )
-        );
+        applyCaptureSourcesLocked();
+        if (!enabled) {
+          JavaVideoCapturerModule.setMediaProjectionPermissionResult(null);
+        }
+        return enabled;
+      } catch (Throwable e) {
+        Log.e(Log.TAG_VOIP, "Error setting screen share", e);
+        activeScreen = null;
+        JavaVideoCapturerModule.setMediaProjectionPermissionResult(null);
+        return false;
       }
-    } catch (ConnectionNotFoundException e) {
-      Log.e(Log.TAG_VOIP, "Error setting screen share", e);
     }
   }
 
@@ -339,15 +377,29 @@ public class NTgCallsInterface implements CallInterface {
   }
 
   @Override
+  public void clearFrameCallback () {
+    setFrameCallback(NO_OP_FRAMES);
+  }
+
+  @Override
   public void clearVideoCallbacks () {
     setFrameCallback(NO_OP_FRAMES);
     setRemoteSourceChangeCallback(NO_OP_REMOTE_SOURCE);
+    setStreamEndCallback(NO_OP_STREAM_END);
   }
 
   @Override
   public void performDestroy () {
     destroying = true;
+    reconnecting = false;
     clearVideoCallbacks();
+    ntgcalls.onSignalingData(NO_OP_SIGNALING);
+    ntgcalls.onConnectionChange(NO_OP_CONNECTION);
+    synchronized (captureLock) {
+      activeCamera = null;
+      activeScreen = null;
+    }
+    JavaVideoCapturerModule.setMediaProjectionPermissionResult(null);
     try {
       ntgcalls.stop(CALL_ID);
     } catch (ConnectionNotFoundException e) {

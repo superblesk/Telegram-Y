@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Eksperimenta forko de **Telegram X**, celanta plenan aŭ altan parecon kun la norma kliento de Telegram. Bazita sur **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">Aŭdilo</string>
+  <string name="VoipAudioRoutingSpeaker">Laŭtparolilo</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Ekrankunhavigo</string>
+  <string name="VoipSharingYourScreen">Vi kunhavigas vian ekranon</string>
+  <string name="VoipSelectCamera">Kiun kameraon uzi?</string>
+  <string name="VoipAskCameraBeforeCall">Demandi kiun kameraon uzi</string>
+  <string name="VoipDefaultCamera">Defaŭlta kamerao</string>
+  <string name="VoipFrontCamera">Antaŭa kamerao</string>
+  <string name="VoipBackCamera">Malantaŭa kamerao</string>
+  <string name="VoipSendMessage">Sendi mesaĝon</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Bản fork thử nghiệm của **Telegram X**, hướng tới độ tương đồng đầy đủ hoặc cao so với ứng dụng Telegram tiêu chuẩn. Dựa trên **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">Loa trong</string>
+  <string name="VoipAudioRoutingSpeaker">Loa ngoài</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Chia sẻ màn hình</string>
+  <string name="VoipSharingYourScreen">Bạn đang chia sẻ màn hình</string>
+  <string name="VoipSelectCamera">Sử dụng camera nào?</string>
+  <string name="VoipAskCameraBeforeCall">Hỏi camera cần sử dụng</string>
+  <string name="VoipDefaultCamera">Camera mặc định</string>
+  <string name="VoipFrontCamera">Camera trước</string>
+  <string name="VoipBackCamera">Camera sau</string>
+  <string name="VoipSendMessage">Gửi tin nhắn</string>
+</resources>

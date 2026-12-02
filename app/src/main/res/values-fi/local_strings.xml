@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Kokeellinen **Telegram X** -haara, joka tavoittelee täyttä tai korkeaa vastaavuutta tavallisen Telegram-sovelluksen kanssa. Perustuu **TDLibiin**.</string>
+  <string name="VoipAudioRoutingEarpiece">Kuuloke</string>
+  <string name="VoipAudioRoutingSpeaker">Kaiutin</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Näytön jakaminen</string>
+  <string name="VoipSharingYourScreen">Jaat näyttöäsi</string>
+  <string name="VoipSelectCamera">Mitä kameraa käytetään?</string>
+  <string name="VoipAskCameraBeforeCall">Kysy käytettävä kamera</string>
+  <string name="VoipDefaultCamera">Oletuskamera</string>
+  <string name="VoipFrontCamera">Etukamera</string>
+  <string name="VoipBackCamera">Takakamera</string>
+  <string name="VoipSendMessage">Lähetä viesti</string>
+</resources>

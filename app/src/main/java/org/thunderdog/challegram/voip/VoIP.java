@@ -308,7 +308,7 @@ public class VoIP {
 
   public static String[] getAvailableVersions (boolean allowFilter) {
     String[] tgCallsVersions;
-    if (BuildConfig.USE_NTGCALLS || BuildConfig.CALLS_AVAILABLE) {
+    if (BuildConfig.CALLS_AVAILABLE) {
       tgCallsVersions = N.getTgCallsLibVersions();
     } else {
       tgCallsVersions = new String[0];
@@ -332,22 +332,22 @@ public class VoIP {
   public static final int CONNECTION_MAX_LAYER = 92;
 
   public static TdApi.CallProtocol getProtocol () {
-    if (BuildConfig.USE_NTGCALLS) {
-      var protocol = NTgCalls.getProtocol();
+    if (!BuildConfig.CALLS_AVAILABLE) {
       return new TdApi.CallProtocol(
-        protocol.udp_p2p,
-        protocol.udp_reflector,
-        protocol.min_layer,
-        protocol.max_layer,
-        protocol.library_versions.toArray(new String[0])
+        true,
+        true,
+        CONNECTION_MIN_LAYER,
+        CONNECTION_MAX_LAYER,
+        new String[0]
       );
     }
+    var protocol = NTgCalls.getProtocol();
     return new TdApi.CallProtocol(
-      true,
-      true,
-      CONNECTION_MIN_LAYER,
-      CONNECTION_MAX_LAYER,
-      getAvailableVersions(true)
+      protocol.udp_p2p,
+      protocol.udp_reflector,
+      protocol.min_layer,
+      protocol.max_layer,
+      protocol.library_versions.toArray(new String[0])
     );
   }
 
@@ -365,105 +365,5 @@ public class VoIP {
   public static void initialize (Context context) {
     Flavor.initializeWebRTC(context);
     int bufferSize = getNativeBufferSize(context);
-  }
-
-  public static VoIPInstance instantiateAndConnect (
-    Tdlib tdlib,
-    TdApi.Call call,
-    TdApi.CallStateReady stateReady,
-    ConnectionStateListener connectionStateListener,
-    boolean forceTcp,
-    @Nullable Socks5Proxy proxy,
-    @CallNetworkType int networkType,
-    boolean audioGainControlEnabled,
-    int echoCancellationStrength,
-    boolean isMicDisabled
-  ) throws IllegalArgumentException {
-    final String[] tgCallsVersions;
-    if (BuildConfig.USE_NTGCALLS || BuildConfig.CALLS_AVAILABLE) {
-      tgCallsVersions = N.getTgCallsLibVersions();
-    } else {
-      tgCallsVersions = new String[0];
-    }
-
-    final VoIPLogs.Pair logFiles = VoIPLogs.getNewFile(true);
-    tdlib.storeCallLogInformation(call, logFiles);
-
-    final File persistentStateFile = VoIPPersistentConfig.getVoipConfigFile();
-
-    final boolean preferSystemAcousticEchoCanceler = VoIPServerConfig.getBoolean("use_system_aec", true);
-    final boolean preferSystemNoiseSuppressor = VoIPServerConfig.getBoolean("use_system_ns", true);
-
-    // These do not change during the call
-    final CallConfiguration configuration = new CallConfiguration(
-      stateReady,
-      call.isOutgoing,
-
-      persistentStateFile,
-      logFiles != null ? logFiles.logFile : null,
-      logFiles != null ? logFiles.statsLogFile : null,
-
-      tdlib.callPacketTimeoutMs(),
-      tdlib.callConnectTimeoutMs(),
-      tdlib.files().getEffectiveVoipDataSavingOption(),
-      forceTcp,
-      proxy,
-
-      !preferSystemAcousticEchoCanceler,
-      !preferSystemNoiseSuppressor,
-      true,
-      VoIPServerConfig.getBoolean("voip_enable_stun_marking", false),
-      VoIPServerConfig.getBoolean("enable_h265_encoder", true),
-      VoIPServerConfig.getBoolean("enable_h265_decoder", true),
-      VoIPServerConfig.getBoolean("enable_h264_encoder", true),
-      VoIPServerConfig.getBoolean("enable_h264_decoder", true)
-    );
-
-    // These options may change during call
-    final CallOptions options = new CallOptions(
-      networkType,
-      audioGainControlEnabled,
-      echoCancellationStrength,
-      isMicDisabled
-    );
-
-    VoIPInstance tgcalls = null;
-    for (String version : stateReady.protocol.libraryVersions) {
-      if (StringUtils.isEmpty(version)) {
-        continue;
-      }
-      if (ArrayUtils.contains(tgCallsVersions, version)) {
-        try {
-          tgcalls = new TgCallsController(
-            tdlib,
-            call,
-            configuration,
-            options,
-            connectionStateListener,
-            version
-          );
-        } catch (Throwable t) {
-          Log.i("Unknown tgcalls %s", t, version);
-        }
-      }
-      if (tgcalls != null) {
-        break;
-      }
-    }
-    if (tgcalls != null) {
-      try {
-        tgcalls.initializeAndConnect();
-        return tgcalls;
-      } catch (Throwable t) {
-        Log.e("%s %s initialization failed", t,
-          tgcalls.getLibraryName(),
-          tgcalls.getLibraryVersion()
-        );
-      }
-      // Make sure resources are released,
-      // when call initialization has failed
-      tgcalls.performDestroy();
-    }
-    return null;
   }
 }

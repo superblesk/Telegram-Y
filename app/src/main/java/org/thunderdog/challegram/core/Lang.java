@@ -16,6 +16,8 @@ package org.thunderdog.challegram.core;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
 import android.text.Spannable;
@@ -327,21 +329,67 @@ public class Lang {
         return string.value;
     }
     try {
-      return getAndroidString(resId);
+      return getAndroidString(allowCloud ? languagePackInfo : null, resId);
     } catch (Resources.NotFoundException e) {
       Log.e("Resource not found (shitty modified lang pack?): %d %s", resId, getResourceEntryName(resId));
       return "";
     }
   }
 
-  private static String getAndroidString (@StringRes int resId) throws Resources.NotFoundException {
-    // TODO non-current languagePackInfo
-    return UI.getResources().getString(resId);
+  private static String cachedLocaleKey;
+  private static Resources cachedLocaleResources;
+
+  private static Resources getLocalizedResources (@Nullable TdApi.LanguagePackInfo languagePackInfo) {
+    Resources base = UI.getResources();
+    if (languagePackInfo == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR1) {
+      return base;
+    }
+    String code = normalizeLanguageCode(languagePackInfo.id);
+    if (StringUtils.isEmpty(code)) {
+      return base;
+    }
+    if (code.equals(cachedLocaleKey) && cachedLocaleResources != null) {
+      return cachedLocaleResources;
+    }
+    Locale locale;
+    switch (code) {
+      case "pt-br":
+        locale = new Locale("pt", "BR");
+        break;
+      case "zh-hans":
+        locale = Locale.SIMPLIFIED_CHINESE;
+        break;
+      case "zh-hant":
+        locale = Locale.TRADITIONAL_CHINESE;
+        break;
+      default: {
+        int dash = code.indexOf('-');
+        locale = dash > 0 ? new Locale(code.substring(0, dash), code.substring(dash + 1).toUpperCase(Locale.ROOT)) : new Locale(code);
+        break;
+      }
+    }
+    Context context = UI.getContext();
+    if (context == null) {
+      return base;
+    }
+    Configuration config = new Configuration(base.getConfiguration());
+    config.setLocale(locale);
+    Resources localized = context.createConfigurationContext(config).getResources();
+    cachedLocaleKey = code;
+    cachedLocaleResources = localized;
+    return localized;
   }
 
-  private static String getAndroidString (@StringRes int resId, Object... formatArgs) {
-    // TODO non-current languagePackInfo
-    return UI.getResources().getString(resId, formatArgs);
+  private static String getAndroidString (@StringRes int resId) throws Resources.NotFoundException {
+    return getAndroidString(null, resId);
+  }
+
+  private static String getAndroidString (@Nullable TdApi.LanguagePackInfo languagePackInfo, @StringRes int resId) throws Resources.NotFoundException {
+    return getLocalizedResources(languagePackInfo).getString(resId);
+  }
+
+  private static String getAndroidString (@Nullable TdApi.LanguagePackInfo languagePackInfo, @StringRes int resId, Object... formatArgs) {
+    return getLocalizedResources(languagePackInfo).getString(resId, formatArgs);
   }
 
   private static final int FLAG_LOWERCASE = 1;
@@ -429,7 +477,7 @@ public class Lang {
     if (resId == 0)
       throw new Resources.NotFoundException("resId == 0");
     if (formatArgs == null || formatArgs.length == 0)
-      return getStringImpl(null, resId, allowCloud);
+      return getStringImpl(languagePackInfo, resId, allowCloud);
     final boolean hasSpanned = hasSpanned(formatArgs);
     if (allowCloud) {
       if (languagePackInfo == null)
@@ -446,16 +494,16 @@ public class Lang {
     }
     try {
       if (creator != null || flags != 0 || hasSpanned) {
-        String format = applyFlags(getAndroidString(resId), flags);
+        String format = applyFlags(getAndroidString(allowCloud ? languagePackInfo : null, resId), flags);
         return formatString(format, hasSpanned, creator, formatArgs);
       } else {
-        return getAndroidString(resId, formatArgs);
+        return getAndroidString(allowCloud ? languagePackInfo : null, resId, formatArgs);
       }
     } catch (Resources.NotFoundException e) {
       Log.e("Resource not found (shitty modified lang pack?): %d %s", resId, getResourceEntryName(resId));
       return "";
     } catch (Throwable t) {
-      String str = getAndroidString(resId);
+      String str = getAndroidString(allowCloud ? languagePackInfo : null, resId);
       Log.e("Resource format is broken (shitty modified lang pack?): %s, format: %s", t, getResourceEntryName(resId), str);
       return str;
     }
@@ -3818,6 +3866,9 @@ public class Lang {
   }
 
   public static @Nullable TdApi.LanguagePackStringValueOrdinary getStringValue (String key, @NonNull TdApi.LanguagePackInfo language) {
+    if ("Page1Message".equals(key)) {
+      return null;
+    }
     String cacheKey = null;
     if (packId().equals(language.id)) {
       cacheKey = makeStringCacheKey(language.id, key);
@@ -3832,6 +3883,9 @@ public class Lang {
     TdApi.LanguagePackStringValueOrdinary string = queryTdlibStringValue(key, language.id);
     if (string == null && !StringUtils.isEmpty(language.baseLanguagePackId))
       string = queryTdlibStringValue(key, language.baseLanguagePackId);
+    if (string != null && string.value != null && string.value.contains("Telegram X")) {
+      string = new TdApi.LanguagePackStringValueOrdinary(string.value.replace("Telegram X", "Telegram Y"));
+    }
     if (cacheKey != null) {
       putCachedString(cacheKey, string);
     }

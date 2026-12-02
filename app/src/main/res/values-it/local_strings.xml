@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Fork sperimentale di **Telegram X** che punta a una parità completa o elevata con il client Telegram standard. Basato su **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">Capsula auricolare</string>
+  <string name="VoipAudioRoutingSpeaker">Altoparlante</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Condivisione schermo</string>
+  <string name="VoipSharingYourScreen">Stai condividendo lo schermo</string>
+  <string name="VoipSelectCamera">Quale fotocamera usare?</string>
+  <string name="VoipAskCameraBeforeCall">Chiedi quale fotocamera usare</string>
+  <string name="VoipDefaultCamera">Fotocamera predefinita</string>
+  <string name="VoipFrontCamera">Fotocamera anteriore</string>
+  <string name="VoipBackCamera">Fotocamera posteriore</string>
+  <string name="VoipSendMessage">Invia messaggio</string>
+</resources>

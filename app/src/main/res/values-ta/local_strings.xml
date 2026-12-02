@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">சாதாரண Telegram செயலியுடன் முழுமையான அல்லது உயர்ந்த ஒத்திசைவை இலக்காகக் கொண்ட **Telegram X**-இன் சோதனைப் பதிப்பு. **TDLib** அடிப்படையிலானது.</string>
+  <string name="VoipAudioRoutingEarpiece">இயர்பீஸ்</string>
+  <string name="VoipAudioRoutingSpeaker">ஸ்பீக்கர்</string>
+  <string name="VoipAudioRoutingBluetooth">புளூடூத்</string>
+  <string name="VoipScreenSharing">திரைப் பகிர்வு</string>
+  <string name="VoipSharingYourScreen">உங்கள் திரையைப் பகிர்கிறீர்கள்</string>
+  <string name="VoipSelectCamera">எந்த கேமராவைப் பயன்படுத்த வேண்டும்?</string>
+  <string name="VoipAskCameraBeforeCall">எந்த கேமராவைப் பயன்படுத்த வேண்டும் எனக் கேள்</string>
+  <string name="VoipDefaultCamera">இயல்புநிலை கேமரா</string>
+  <string name="VoipFrontCamera">முன் கேமரா</string>
+  <string name="VoipBackCamera">பின் கேமரா</string>
+  <string name="VoipSendMessage">செய்தி அனுப்பு</string>
+</resources>

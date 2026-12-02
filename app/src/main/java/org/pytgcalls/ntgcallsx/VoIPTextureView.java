@@ -28,12 +28,14 @@ import androidx.annotation.NonNull;
 
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.U;
+import org.thunderdog.challegram.core.Background;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.charts.CubicBezierInterpolator;
 import org.thunderdog.challegram.charts.LayoutHelper;
 import org.thunderdog.challegram.telegram.TdlibManager;
 import org.thunderdog.challegram.tool.Fonts;
 import org.thunderdog.challegram.tool.Screen;
+import org.thunderdog.challegram.tool.UI;
 import org.webrtc.EglBase;
 import org.webrtc.RendererCommon;
 import org.webrtc.TextureViewRenderer;
@@ -51,7 +53,8 @@ public class VoIPTextureView extends FrameLayout {
   float roundRadius;
 
   private boolean screencast;
-  boolean isFirstFrameRendered, runAnimation;
+  volatile boolean isFirstFrameRendered;
+  boolean runAnimation;
 
   public final TextureViewRenderer renderer;
   public final ImageView imageView;
@@ -169,15 +172,30 @@ public class VoIPTextureView extends FrameLayout {
     }
 
     if (isCamera) {
-      if (cameraLastBitmap == null) {
-        try {
-          File file = new File(TdlibManager.getTgvoipDirectory(), "voip_icthumb.jpg");
-          cameraLastBitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
-        } catch (Throwable ignore) {
-        }
-      }
       imageView.setVisibility(View.VISIBLE);
       showLastFrame();
+      if (cameraLastBitmap == null) {
+        Background.instance().post(() -> {
+          Bitmap decoded = null;
+          try {
+            File file = new File(TdlibManager.getTgvoipDirectory(), "voip_icthumb.jpg");
+            if (file.exists()) {
+              decoded = BitmapFactory.decodeFile(file.getAbsolutePath());
+            }
+          } catch (Throwable ignore) { }
+          if (decoded != null) {
+            final Bitmap finalBitmap = decoded;
+            UI.post(() -> {
+              if (cameraLastBitmap == null) {
+                cameraLastBitmap = finalBitmap;
+                if (!isFirstFrameRendered) {
+                  showLastFrame();
+                }
+              }
+            });
+          }
+        });
+      }
     }
 
     if (!applyRotation) {
@@ -200,11 +218,19 @@ public class VoIPTextureView extends FrameLayout {
     return shape;
   }
 
+  private boolean rendererCameraModeApplied;
+
   public void setIsCamera(boolean isCamera) {
-    renderer.setMirror(isCamera);
-    renderer.setIsCamera(isCamera);
-    this.isCamera = isCamera;
-    imageView.setVisibility(isCamera ? View.VISIBLE : View.GONE);
+    if (!rendererCameraModeApplied || this.isCamera != isCamera) {
+      rendererCameraModeApplied = true;
+      this.isCamera = isCamera;
+      renderer.setIsCamera(isCamera);
+      if (!isCamera) {
+        imageView.setVisibility(View.GONE);
+      } else if (!isFirstFrameRendered) {
+        imageView.setVisibility(View.VISIBLE);
+      }
+    }
   }
 
   public void showWaitFrame() {
@@ -229,18 +255,21 @@ public class VoIPTextureView extends FrameLayout {
   }
 
   public void saveCameraLastBitmap() {
-    if (isCamera && rendererInitialized) {
+    if (isCamera && rendererInitialized && !screencast) {
       Bitmap bitmap = Bitmap.createBitmap(150, 150, Bitmap.Config.ARGB_8888);
       bitmap = renderer.getBitmap(bitmap);
       if (bitmap != null) {
         cameraLastBitmap = bitmap;
         U.blurBitmap(cameraLastBitmap, 3, 1);
-        try {
-          File file = new File(TdlibManager.getTgvoipDirectory(), "voip_icthumb.jpg");
-          FileOutputStream stream = new FileOutputStream(file);
-          cameraLastBitmap.compress(Bitmap.CompressFormat.JPEG, 100, stream);
-          stream.close();
-        } catch (Throwable ignored) {}
+        final Bitmap toSave = cameraLastBitmap;
+        Background.instance().post(() -> {
+          try {
+            File file = new File(TdlibManager.getTgvoipDirectory(), "voip_icthumb.jpg");
+            try (FileOutputStream stream = new FileOutputStream(file)) {
+              toSave.compress(Bitmap.CompressFormat.JPEG, 100, stream);
+            }
+          } catch (Throwable ignored) { }
+        });
       }
     }
   }
@@ -436,12 +465,15 @@ public class VoIPTextureView extends FrameLayout {
     animateWithParent = b;
   }
 
-  private boolean rendererInitialized;
+  private final Object rendererLock = new Object();
+  private volatile boolean rendererInitialized;
 
   public void initRenderer (EglBase.Context context) {
-    if (!rendererInitialized) {
-      renderer.init(context, null);
-      rendererInitialized = true;
+    synchronized (rendererLock) {
+      if (!rendererInitialized) {
+        renderer.init(context, null);
+        rendererInitialized = true;
+      }
     }
   }
 
@@ -450,11 +482,15 @@ public class VoIPTextureView extends FrameLayout {
       saveCameraLastBitmap();
       showLastFrame();
       isFirstFrameRendered = false;
-      runAnimation = true;
-      renderer.release();
-      rendererInitialized = false;
+      runAnimation = false;
+      synchronized (rendererLock) {
+        if (rendererInitialized) {
+          renderer.release();
+          rendererInitialized = false;
+        }
+      }
       imageView.setAlpha(1f);
-      if (isCamera) {
+      if (isCamera && !screencast) {
         imageView.setVisibility(View.VISIBLE);
       }
       stubVisibleProgress = 1f;
@@ -463,13 +499,20 @@ public class VoIPTextureView extends FrameLayout {
   }
 
   public void onFrame(VideoFrame frame) {
-    if (!isFirstFrameRendered && !runAnimation) {
+    if (!isFirstFrameRendered) {
       isFirstFrameRendered = true;
-      runAnimation = true;
-      renderer.onFirstFrameRendered();
+      UI.post(() -> {
+        if (isFirstFrameRendered && isCamera) {
+          runAnimation = true;
+          renderer.onFirstFrameRendered();
+          invalidate();
+        }
+      });
     }
-    if (renderer != null) {
-      renderer.onFrame(frame);
+    synchronized (rendererLock) {
+      if (renderer != null && rendererInitialized) {
+        renderer.onFrame(frame);
+      }
     }
   }
 
@@ -488,7 +531,11 @@ public class VoIPTextureView extends FrameLayout {
     if (!screencast) {
       return;
     }
-    float scale = ((View) getParent()).getScaleX();
+    View parent = (View) getParent();
+    float scale = parent != null ? parent.getScaleX() : 1f;
+    if (scale <= 0.001f) {
+      scale = 1f;
+    }
     screencastText.setAlpha(1.0f - progress);
     float sc;
     if (!value) {

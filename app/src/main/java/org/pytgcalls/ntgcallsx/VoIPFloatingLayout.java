@@ -52,6 +52,8 @@ public class VoIPFloatingLayout extends FrameLayout {
   private float rightPadding;
   private float topPadding;
   private float bottomPadding;
+  private float uiVisibilityFactor = 1f;
+  private int extraBottomInset;
 
   float toFloatingModeProgress = 0;
 
@@ -65,8 +67,8 @@ public class VoIPFloatingLayout extends FrameLayout {
   public boolean alwaysFloating;
   public float savedRelativePositionX;
   public float savedRelativePositionY;
-  public float updatePositionFromX;
-  public float updatePositionFromY;
+  public float updatePositionFromX = -1f;
+  public float updatePositionFromY = -1f;
   public boolean switchingToPip;
 
   OnClickListener tapListener;
@@ -112,24 +114,30 @@ public class VoIPFloatingLayout extends FrameLayout {
   protected void dispatchDraw(@NonNull Canvas canvas) {
     boolean animated = false;
     if (updatePositionFromX >= 0) {
-      if(!isAppearing) {
-        animate().setListener(null).cancel();
+      if (measuredAsFloatingMode != floatingMode) {
+        requestLayout();
+      } else {
+        if(!isAppearing) {
+          animate().setListener(null).cancel();
+        }
+        setTranslationX(updatePositionFromX);
+        setTranslationY(updatePositionFromY);
+        if(!isAppearing) {
+          setScaleX(1f);
+          setScaleY(1f);
+          setAlpha(1f);
+        }
+        updatePositionFromX = -1f;
+        updatePositionFromY = -1f;
       }
-      setTranslationX(updatePositionFromX);
-      setTranslationY(updatePositionFromY);
-      if(!isAppearing) {
-        setScaleX(1f);
-        setScaleY(1f);
-        setAlpha(1f);
-      }
-      updatePositionFromX = -1f;
-      updatePositionFromY = -1f;
     }
 
-    if (relativePositionToSetX >= 0 && floatingMode && getMeasuredWidth() > 0) {
+    if (relativePositionToSetX >= 0 && floatingMode && measuredAsFloatingMode && getMeasuredWidth() > 0) {
       setRelativePositionInternal(relativePositionToSetX, relativePositionToSetY, getMeasuredWidth(), getMeasuredHeight(), animated);
       relativePositionToSetX = -1f;
       relativePositionToSetY = -1f;
+    } else if (relativePositionToSetX >= 0 && floatingMode && !measuredAsFloatingMode) {
+      requestLayout();
     }
     super.dispatchDraw(canvas);
 
@@ -146,6 +154,7 @@ public class VoIPFloatingLayout extends FrameLayout {
     if (parent == null || !floatingMode || switchingToFloatingMode || !active) {
       return;
     }
+    updatePadding();
 
     float xPoint = leftPadding + (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - width) * xRelative;
     float yPoint = topPadding + (((View) parent).getMeasuredHeight() - bottomPadding - topPadding - height) * yRelative;
@@ -180,9 +189,11 @@ public class VoIPFloatingLayout extends FrameLayout {
       height = (int) (((float) height) * FLOATING_MODE_SCALE);
       measuredAsFloatingMode = true;
     } else {
-      if (!switchingToPip) {
+      if (!switchingToPip && !switchingToFloatingMode) {
         setTranslationX(0);
         setTranslationY(0);
+        setScaleX(1f);
+        setScaleY(1f);
       }
     }
     if (delegate != null) {
@@ -191,11 +202,14 @@ public class VoIPFloatingLayout extends FrameLayout {
 
     super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
 
-    if (getMeasuredHeight() != lastH && getMeasuredWidth() != lastW) {
+    if (getMeasuredHeight() != lastH || getMeasuredWidth() != lastW) {
       path.reset();
       rectF.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
       path.addRoundRect(rectF, Screen.dp(4), Screen.dp(4), Path.Direction.CW);
       path.toggleInverseFillType();
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        invalidateOutline();
+      }
     }
     lastH = getMeasuredHeight();
     lastW = getMeasuredWidth();
@@ -203,11 +217,61 @@ public class VoIPFloatingLayout extends FrameLayout {
     updatePadding();
   }
 
+  private float computeBottomPadding (float uiFactor) {
+    float hiddenBottom = Screen.dp(16) + extraBottomInset;
+    float visibleBottom = Screen.dp(166) + extraBottomInset;
+    return hiddenBottom + (visibleBottom - hiddenBottom) * uiFactor;
+  }
+
   private void updatePadding() {
     leftPadding = Screen.dp(16);
     rightPadding = Screen.dp(16);
     topPadding = Screen.dp(166);
-    bottomPadding = Screen.dp(166);
+    bottomPadding = computeBottomPadding(uiVisibilityFactor);
+  }
+
+  public void setExtraBottomInset (int extraBottomInset) {
+    if (this.extraBottomInset == extraBottomInset) {
+      return;
+    }
+    float prevBottomPadding = computeBottomPadding(uiVisibilityFactor);
+    this.extraBottomInset = extraBottomInset;
+    updatePadding();
+    applyBottomPaddingChange(prevBottomPadding);
+  }
+
+  public void setUiVisibilityFactor (float factor) {
+    if (this.uiVisibilityFactor == factor) {
+      return;
+    }
+    float prevBottomPadding = computeBottomPadding(this.uiVisibilityFactor);
+    this.uiVisibilityFactor = factor;
+    updatePadding();
+    applyBottomPaddingChange(prevBottomPadding);
+  }
+
+  private void applyBottomPaddingChange (float prevBottomPadding) {
+    ViewParent parent = getParent();
+    if (!floatingMode || switchingToFloatingMode || moving || parent == null || getMeasuredHeight() <= 0) {
+      return;
+    }
+    int parentHeight = ((View) parent).getMeasuredHeight();
+    if (parentHeight <= 0) {
+      return;
+    }
+    float deltaBottom = prevBottomPadding - bottomPadding;
+    float prevMaxY = Math.max(topPadding, parentHeight - prevBottomPadding - getMeasuredHeight());
+    float newMaxY = Math.max(topPadding, parentHeight - bottomPadding - getMeasuredHeight());
+    float currentY = getTranslationY();
+    if (deltaBottom > 0) {
+      if (currentY >= prevMaxY - Screen.dp(24)) {
+        setTranslationY(Math.min(newMaxY, currentY + deltaBottom));
+      }
+    } else if (deltaBottom < 0) {
+      if (currentY > newMaxY) {
+        setTranslationY(newMaxY);
+      }
+    }
   }
 
   @SuppressLint("Recycle")
@@ -216,7 +280,18 @@ public class VoIPFloatingLayout extends FrameLayout {
       animated = false;
     }
     if (!animated) {
-      if (floatingMode != show) {
+      if (switchingToFloatingMode) {
+        switchingToFloatingMode = false;
+        animate().setListener(null).cancel();
+        if (switchToFloatingModeAnimator != null) {
+          switchToFloatingModeAnimator.cancel();
+        }
+        updatePositionFromX = -1f;
+        updatePositionFromY = -1f;
+        setScaleX(1f);
+        setScaleY(1f);
+      }
+      if (floatingMode != show || measuredAsFloatingMode != show) {
         floatingMode = show;
         setedFloatingMode = show;
         toFloatingModeProgress = floatingMode ? 1f : 0f;
@@ -412,8 +487,10 @@ public class VoIPFloatingLayout extends FrameLayout {
       if (parent == null) {
         return;
       }
-      savedRelativePositionX = (getTranslationX() - leftPadding) / (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - getMeasuredWidth());
-      savedRelativePositionY = (getTranslationY() - topPadding) / (((View) parent).getMeasuredHeight() - bottomPadding - topPadding - getMeasuredHeight());
+      float availW = ((View) parent).getMeasuredWidth() - leftPadding - rightPadding - getMeasuredWidth();
+      float availH = ((View) parent).getMeasuredHeight() - bottomPadding - topPadding - getMeasuredHeight();
+      savedRelativePositionX = availW > 0 ? (getTranslationX() - leftPadding) / availW : 0f;
+      savedRelativePositionY = availH > 0 ? (getTranslationY() - topPadding) / availH : 0f;
       savedRelativePositionX = Math.max(0, Math.min(1, savedRelativePositionX));
       savedRelativePositionY = Math.max(0, Math.min(1, savedRelativePositionY));
     } else {
@@ -424,7 +501,7 @@ public class VoIPFloatingLayout extends FrameLayout {
 
   public void setRelativePosition(float x, float y) {
     ViewParent parent = getParent();
-    if (!floatingMode || parent == null || ((View) parent).getMeasuredWidth() > 0 || getMeasuredWidth() == 0 || getMeasuredHeight() == 0) {
+    if (!floatingMode || !measuredAsFloatingMode || parent == null || ((View) parent).getMeasuredWidth() == 0 || getMeasuredWidth() == 0 || getMeasuredHeight() == 0) {
       relativePositionToSetX = x;
       relativePositionToSetY = y;
     } else {
@@ -439,8 +516,10 @@ public class VoIPFloatingLayout extends FrameLayout {
     }
     updatePadding();
 
-    float xRelative = (fromLayout.getTranslationX() - leftPadding) / (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - fromLayout.getMeasuredWidth());
-    float yRelative = (fromLayout.getTranslationY() - topPadding) / (((View) parent).getMeasuredHeight() - bottomPadding - topPadding - fromLayout.getMeasuredHeight());
+    float availW = ((View) parent).getMeasuredWidth() - leftPadding - rightPadding - fromLayout.getMeasuredWidth();
+    float availH = ((View) parent).getMeasuredHeight() - bottomPadding - topPadding - fromLayout.getMeasuredHeight();
+    float xRelative = availW > 0 ? (fromLayout.getTranslationX() - leftPadding) / availW : 0f;
+    float yRelative = availH > 0 ? (fromLayout.getTranslationY() - topPadding) / availH : 0f;
 
     xRelative = Math.min(1f, Math.max(0, xRelative));
     yRelative = Math.min(1f, Math.max(0, yRelative));

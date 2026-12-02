@@ -22,9 +22,6 @@ fun loadLibraries() {
   loadLibrary("sslx")
   loadLibrary("tdjni")
   loadLibrary("leveldbjni")
-  if (BuildConfig.CALLS_AVAILABLE && !BuildConfig.USE_NTGCALLS) {
-    loadLibrary("tgcallsjni")
-  }
   loadLibrary("tgxjni")
   trace("setup") {
     N.setupLibraries()

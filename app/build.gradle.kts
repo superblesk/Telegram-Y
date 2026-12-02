@@ -20,20 +20,6 @@ plugins {
 
 val config = tgxConfig.config.get()
 
-// When NTgCalls is disabled we still need its Java API to compile the shared call code,
-// but not its bundled WebRTC classes: they duplicate and may shadow the WebRTC Java API
-// used by the native tgcalls implementation.
-val ntgCallsClassesJar = layout.buildDirectory.file("generated/ntgcalls/classes.jar")
-val extractNtgCallsClasses by tasks.registering(Copy::class) {
-  val aar = configurations.detachedConfiguration(dependencies.create(libs.pytgcalls.ntgcalls.get()))
-    .filter { it.name.endsWith(".aar") }
-    .single()
-  from(zipTree(aar)) {
-    include("classes.jar")
-  }
-  into(ntgCallsClassesJar.get().asFile.parentFile)
-}
-
 val customGoogleServices = config.googleServicesFile?.let { rootDir.resolve(it) }
 val usedGoogleServices = customGoogleServices ?: file("google-services.json")
 if (customGoogleServices != null && !customGoogleServices.exists()) {
@@ -499,8 +485,6 @@ android {
 
     buildConfigString("THEME_FILE_EXTENSION", App.THEME_EXTENSION)
 
-    buildConfigField("boolean", "USE_NTGCALLS", config.useNTgCalls.toString())
-
     // Migrated from abi flavors
 
     buildConfigString("NDK_VERSION", ndkVersion)
@@ -571,21 +555,11 @@ android {
     buildConfigString("OPENSSL_COMMIT", openSslGit.commitHashShort)
     buildConfigString("OPENSSL_COMMIT_URL", openSslGit.commitUrl)
 
-    // WebRTC version
+    // NTgCalls version
 
-    val webrtcGit = providers.of(GitInformationSource::class) {
-      parameters.module = layout.projectDirectory.dir("jni/tgvoip/third_party/webrtc")
-    }.get()
-    buildConfigString("WEBRTC_COMMIT", webrtcGit.commitHashShort)
-    buildConfigString("WEBRTC_COMMIT_URL", webrtcGit.commitUrl)
-
-    // tgcalls version
-
-    val tgcallsGit = providers.of(GitInformationSource::class) {
-      parameters.module = layout.projectDirectory.dir("jni/tgvoip/third_party/tgcalls")
-    }.get()
-    buildConfigString("TGCALLS_COMMIT", tgcallsGit.commitHashShort)
-    buildConfigString("TGCALLS_COMMIT_URL", tgcallsGit.commitUrl)
+    val ntgCallsVersion = libs.versions.pytgcalls.ntgcalls.get()
+    buildConfigString("NTGCALLS_VERSION", ntgCallsVersion)
+    buildConfigString("NTGCALLS_URL", "https://github.com/pytgcalls/ntgcalls/releases/tag/v${ntgCallsVersion}")
 
     // FFmpeg version
 
@@ -678,9 +652,6 @@ android {
         )
         externalNativeBuild.cmake {
           targets += "tgxjni"
-          if (!variant.isLegacy && !config.useNTgCalls) {
-            targets += "tgcallsjni"
-          }
           arguments(
             "-DANDROID_PLATFORM=android-${selectedMinSdk}",
             "-DANDROID_MIN_SDK_VERSION=${selectedMinSdk}",
@@ -695,8 +666,7 @@ android {
             "-DTGX_FLAVOR=${variant.flavor}",
             "-DTGX_BRANCH_PROTECTION=${if (variant.usesBranchProtection) "ON" else "OFF"}",
             "-DTGX_ROOT_DIR=${project.isolated.rootProject.projectDirectory.asFile.absoluteFile.invariantSeparatorsPath}",
-            "-DFFMPEG_LIBS=${Config.FFMPEG_LIBS.joinToString(";")}",
-            "-DENABLE_TGVOIP=${if (variant.isLegacy || config.useNTgCalls) "no" else "yes"}"
+            "-DFFMPEG_LIBS=${Config.FFMPEG_LIBS.joinToString(";")}"
           )
 
           val dirs = mapOf(
@@ -886,12 +856,12 @@ android {
         )
       }
 
+      if (sdkVariant.isLegacy) {
+        variant.packaging.jniLibs.excludes.add("**/libntgcalls.so")
+      }
       if (useLegacyPackaging) {
         variant.packaging.dex.useLegacyPackaging = true
         variant.packaging.jniLibs.useLegacyPackaging = true
-      }
-      if (!config.useNTgCalls) {
-        variant.packaging.jniLibs.excludes.add("**/libntgcalls.so")
       }
     }
 
@@ -1084,7 +1054,6 @@ dependencies {
   implementation(project(":extension:${config.extension}"))
   // TDLib: https://github.com/tdlib/td/blob/master/CHANGELOG.md
   implementation(project(":tdlib"))
-  sinceLollipopImplementation(project(":tgcalls"))
   implementation(project(":vkryl:core"))
   implementation(project(":vkryl:leveldb"))
   implementation(project(":vkryl:android"))
@@ -1292,11 +1261,7 @@ dependencies {
   implementation(libs.mp4parser.isoparser)
 
   // NTgCalls: https://github.com/pytgcalls/ntgcalls/
-  if (config.useNTgCalls) {
-    implementation(libs.pytgcalls.ntgcalls)
-  } else {
-    implementation(files(ntgCallsClassesJar) { builtBy(extractNtgCallsClasses) })
-  }
+  implementation(libs.pytgcalls.ntgcalls)
 
   // Compiler warnings
   compileOnly(libs.annotations.errorprone)

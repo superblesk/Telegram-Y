@@ -43,6 +43,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.animation.OvershootInterpolator;
 import android.widget.ImageView;
@@ -68,6 +69,7 @@ import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.emoji.Emoji;
 import org.thunderdog.challegram.navigation.ActivityResultHandler;
+import org.thunderdog.challegram.navigation.TooltipOverlayView.TooltipInfo;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.service.TGCallService;
 import org.thunderdog.challegram.support.ViewSupport;
@@ -78,6 +80,7 @@ import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.DrawAlgorithms;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Fonts;
+import org.thunderdog.challegram.tool.Intents;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
@@ -88,6 +91,7 @@ import org.thunderdog.challegram.util.EmojiStatusHelper;
 import org.thunderdog.challegram.util.RateLimiter;
 import org.thunderdog.challegram.util.text.TextColorSetOverride;
 import org.thunderdog.challegram.util.text.TextColorSets;
+import org.thunderdog.challegram.voip.VoIP;
 import org.thunderdog.challegram.voip.annotation.CallState;
 import org.thunderdog.challegram.voip.gui.CallSettings;
 import org.thunderdog.challegram.widget.AvatarView;
@@ -99,11 +103,11 @@ import org.webrtc.RendererCommon;
 import org.webrtc.TextureViewRenderer;
 import org.webrtc.VideoFrame;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
-import io.github.pytgcalls.media.StreamStatus;
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.ScrimUtil;
 import me.vkryl.android.ViewUtils;
@@ -118,7 +122,9 @@ import tgx.td.ChatId;
 
 public class CallController extends ViewController<CallController.Arguments> implements TdlibCache.UserDataChangeListener, TdlibCache.CallStateChangeListener, View.OnClickListener, FactorAnimator.Target, Runnable, CallControlsLayout.CallControlCallback, ActivityResultHandler, Screen.StatusBarHeightChangeListener {
   private static final boolean DEBUG_FADE_BRANDING = true;
-  private static final int SCREEN_CAPTURE_REQUEST_CODE = 1001;
+  private static final long CALL_UI_HIDE_DELAY = 3500L;
+  private static final long DURATION_UI_FADE = 250L;
+  private static final int ANIMATOR_UI_VISIBILITY = 7;
 
   private static class ButtonView extends View implements FactorAnimator.Target {
     private Drawable icon;
@@ -131,6 +137,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
     public void setIcon (@DrawableRes int icon) {
       this.icon = Drawables.get(icon);
+      invalidate();
     }
 
     public void setNeedCross (boolean needCross) {
@@ -231,6 +238,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
   private @Nullable TdApi.User user;
   private CallSettings callSettings;
   private boolean hadEmojiSinceStart;
+  private boolean emojiTooltipShown;
+  private TooltipInfo emojiTooltip;
 
   @Override
   public void setArguments (Arguments args) {
@@ -255,16 +264,36 @@ public class CallController extends ViewController<CallController.Arguments> imp
   private TextView debugView;
   private CallStrengthView strengthView;
   private TextureViewRenderer callingUserMiniTextureRenderer;
-  private boolean callingUserMiniRendererInitialized;
+  private final Object miniRendererLock = new Object();
+  private volatile boolean callingUserMiniRendererInitialized;
+  private volatile int cachedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
+  private volatile int cachedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
+  private @Nullable TGCallService boundVideoService;
+  private boolean lastSyncedCameraSharing;
+  private boolean lastSyncedScreenSharing;
+  private int lastSyncedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
+  private int lastSyncedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
 
   private void initMiniRenderer () {
-    if (!callingUserMiniRendererInitialized) {
-      callingUserMiniTextureRenderer.init(JavaVideoCapturerModule.getSharedEGLContext(), null);
-      callingUserMiniRendererInitialized = true;
+    synchronized (miniRendererLock) {
+      if (!callingUserMiniRendererInitialized) {
+        callingUserMiniTextureRenderer.init(JavaVideoCapturerModule.getSharedEGLContext(), null);
+        callingUserMiniRendererInitialized = true;
+      }
+    }
+  }
+
+  private void releaseMiniRenderer () {
+    synchronized (miniRendererLock) {
+      if (callingUserMiniTextureRenderer != null && callingUserMiniRendererInitialized) {
+        callingUserMiniTextureRenderer.release();
+        callingUserMiniRendererInitialized = false;
+      }
     }
   }
   private VoIPFloatingLayout callingUserMiniFloatingLayout, currentUserCameraFloatingLayout;
   private VoIPTextureView currentUserTextureView, callingUserTextureView;
+  private CallCameraPreview preCallCameraPreview;
 
   private static class CallStrengthView extends View {
     private final ViewHandler handler;
@@ -323,6 +352,23 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   private float lastHeaderFactor;
 
+  private float uiVisibilityFactor = 1f;
+  private boolean uiHidden;
+  private FactorAnimator uiVisibilityAnimator;
+  private boolean videoUiActive;
+  private boolean callUiVisible;
+  private boolean consumeRevealTouch;
+  private float stateFlashFactor = 1f;
+  private float strengthFactor = 1f;
+
+  private final Runnable hideUiRunnable = () -> {
+    if (!isDestroyed() && isVideoUiActive()) {
+      setUiHidden(true, true);
+    }
+  };
+
+  private boolean keepScreenOnEnabled;
+
   public void showWithoutTransition () {
     applyCustomHeaderAnimations(1f);
   }
@@ -331,11 +377,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
   protected void applyCustomHeaderAnimations (float factor) {
     if (lastHeaderFactor != factor) {
       lastHeaderFactor = factor;
-      updateControlsAlpha();
-      updateEmojiFactors();
-      if (DEBUG_FADE_BRANDING) {
-        brandWrap.setAlpha(factor);
-      }
+      updateUiAlpha();
       avatarView.invalidate();
     }
   }
@@ -376,6 +418,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
     Views.setPaddingBottom(buttonWrap, extraBottomInset);
     Views.setLayoutHeight(buttonWrap, Screen.dp(76f) + extraBottomInset);
     Views.setPaddingBottom(callControlsLayout, extraBottomInset);
+    if (currentUserCameraFloatingLayout != null) {
+      currentUserCameraFloatingLayout.setExtraBottomInset(extraBottomInset);
+    }
+    if (callingUserMiniFloatingLayout != null) {
+      callingUserMiniFloatingLayout.setExtraBottomInset(extraBottomInset);
+    }
   }
 
   @Override
@@ -388,7 +436,28 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   @Override
   protected View onCreateView (final Context context) {
+    VoIP.initialize(context.getApplicationContext());
     final FrameLayoutFix contentView = new FrameLayoutFix(context) {
+      @Override
+      public boolean dispatchTouchEvent (MotionEvent event) {
+        int action = event.getAction();
+        if (action == MotionEvent.ACTION_DOWN) {
+          // The first tap only brings the faded controls back, without pressing any button.
+          if (uiVisibilityFactor < .99f) {
+            consumeRevealTouch = true;
+            resetUiAutoHide();
+            return true;
+          }
+          resetUiAutoHide();
+        } else if (consumeRevealTouch) {
+          if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            consumeRevealTouch = false;
+          }
+          return true;
+        }
+        return super.dispatchTouchEvent(event);
+      }
+
       @Override
       protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
@@ -405,6 +474,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
     avatarView = new AvatarView(context) {
       private final Drawable topShadow = ScrimUtil.makeCubicGradientScrimDrawable(0xff000000, 2, Gravity.TOP, false);
+      private final float touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+      private float downX, downY;
 
       @Override
       protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
@@ -421,12 +492,20 @@ public class CallController extends ViewController<CallController.Arguments> imp
         super.onTouchEvent(event);
         switch (event.getAction()) {
           case MotionEvent.ACTION_DOWN:
+            downX = event.getX();
+            downY = event.getY();
             return true;
-          case MotionEvent.ACTION_UP:
+          case MotionEvent.ACTION_UP: {
+            float dx = event.getX() - downX;
+            float dy = event.getY() - downY;
             if (emojiExpandFactor == 1f && isEmojiExpanded) {
               setEmojiExpanded(false);
+            } else if (dx * dx + dy * dy <= touchSlop * touchSlop && isVideoUiActive() && !uiHidden && uiVisibilityFactor >= .99f) {
+              UI.cancel(hideUiRunnable);
+              setUiHidden(true, true);
             }
             return true;
+          }
         }
         return false;
       }
@@ -434,7 +513,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
       @Override
       protected void onDraw(Canvas c){
         super.onDraw(c);
-        int alpha = (int) (255f * lastHeaderFactor * .5f);
+        int alpha = (int) (255f * lastHeaderFactor * uiVisibilityFactor * .5f);
         Drawables.setAlpha(topShadow, alpha);
         topShadow.draw(c);
       }
@@ -455,6 +534,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
     contentView.addView(callingUserTextureView);
 
     currentUserCameraFloatingLayout = new VoIPFloatingLayout(context);
+    currentUserCameraFloatingLayout.setExtraBottomInset(extraBottomInset);
+    currentUserCameraFloatingLayout.setUiVisibilityFactor(uiVisibilityFactor);
     currentUserCameraFloatingLayout.setDelegate((progress, value) -> currentUserTextureView.setScreenShareMiniProgress(progress, value));
     currentUserCameraFloatingLayout.setRelativePosition(1f, 1f);
     currentUserCameraFloatingLayout.setVisibility(View.GONE);
@@ -482,6 +563,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
     contentView.addView(currentUserCameraFloatingLayout, FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
     callingUserMiniFloatingLayout = new VoIPFloatingLayout(context);
+    callingUserMiniFloatingLayout.setExtraBottomInset(extraBottomInset);
+    callingUserMiniFloatingLayout.setUiVisibilityFactor(uiVisibilityFactor);
     callingUserMiniFloatingLayout.alwaysFloating = true;
     callingUserMiniFloatingLayout.setRelativePosition(1f, 1f);
     callingUserMiniFloatingLayout.setFloatingMode(true, false);
@@ -514,6 +597,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
     callingUserMiniFloatingLayout.addView(callingUserMiniTextureRenderer, FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
     contentView.addView(callingUserMiniFloatingLayout);
+
+    // Local preview above the video surfaces, but below the call controls.
+    preCallCameraPreview = new CallCameraPreview(context);
+    preCallCameraPreview.getView().setVisibility(View.GONE);
+    contentView.addView(preCallCameraPreview.getView(), FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
     FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 
     // Top-left corner
@@ -663,6 +752,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     strengthView = new CallStrengthView(context);
     strengthView.setLayoutParams(lp);
     if (callStrength < 0) {
+      strengthFactor = 0f;
       strengthView.setAlpha(0f);
     }
     strengthView.setBarsCount(callStrength);
@@ -747,7 +837,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     speakerButtonView = new ButtonView(context);
     speakerButtonView.setId(R.id.btn_speaker);
     speakerButtonView.setOnClickListener(this);
-    speakerButtonView.setIcon(R.drawable.baseline_volume_up_24);
+    speakerButtonView.setIcon(R.drawable.baseline_phone_in_talk_24);
     speakerButtonView.setLayoutParams(buttonParams);
 
     videoButtonView = new ButtonView(context);
@@ -796,8 +886,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
     buttonWrap.addView(otherOptionsContainer);
     buttonWrap.addView(videoButtonContainer);
     buttonWrap.addView(flipCameraButtonContainer);
-    buttonWrap.addView(speakerButtonContainer);
     buttonWrap.addView(messageButtonContainer);
+    buttonWrap.addView(speakerButtonContainer);
     buttonWrap.addView(wrapButton.apply(muteButtonView));
     Views.setPaddingBottom(buttonWrap, extraBottomInset);
     Drawable drawable = ScrimUtil.makeCubicGradientScrimDrawable(0xff000000, 2, Gravity.BOTTOM, false);
@@ -820,6 +910,9 @@ public class CallController extends ViewController<CallController.Arguments> imp
     tdlib.cache().addUserDataListener(call.userId, this);
 
     this.callSettings = tdlib.cache().getCallSettings(call.id);
+    if (callSettings != null && callSettings.isCameraSharing() && !isCallReady()) {
+      startPreCallCameraPreview(callSettings.isCameraFrontFacing());
+    }
 
     setTexts();
     updateCallState();
@@ -838,34 +931,15 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
     if (callSettings != null) {
       muteButtonView.setIsActive(callSettings.isMicMuted(), false);
-      speakerButtonView.setIsActive(callSettings.isSpeakerModeEnabled(), false);
-
-      if (callSettings.isScreenSharing()) {
-        videoButtonView.setIcon(R.drawable.baseline_share_arrow_24);
-        otherOptionsContainer.setVisibility(View.GONE);
-        messageButtonContainer.setVisibility(View.VISIBLE);
-      }
-
-      videoButtonView.setIsActive((callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE || callSettings.isScreenSharing()), false);
-      flipCameraButtonView.setIsActive(!callSettings.isCameraFrontFacing(), false);
-      flipCameraButtonView.setIcon(callSettings != null && !callSettings.isCameraFrontFacing() ? R.drawable.baseline_camera_rear_24 : R.drawable.baseline_camera_front_24);
-      if (callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
-        currentUserTextureView.initRenderer(JavaVideoCapturerModule.getSharedEGLContext());
-      }
+      updateSpeakerButton(false);
       if (callSettings.isCameraSharing()) {
-        speakerButtonContainer.setVisibility(View.GONE);
-        flipCameraButtonContainer.setVisibility(View.VISIBLE);
+        videoButtonContainer.setVisibility(View.VISIBLE);
+        otherOptionsContainer.setVisibility(View.VISIBLE);
+        messageButtonContainer.setVisibility(View.GONE);
       }
-      if (callSettings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE) {
-        callingUserTextureView.initRenderer(JavaVideoCapturerModule.getSharedEGLContext());
-        initMiniRenderer();
-        callingUserTextureView.setVisibility(View.VISIBLE);
-      }
-      currentUserTextureView.renderer.setMirror(callSettings.isCameraFrontFacing() && callSettings.isCameraSharing());
-      currentUserTextureView.setIsCamera(callSettings.isCameraSharing());
-      currentUserTextureView.setIsScreencast(callSettings.isScreenSharing());
-      showFloatingLayout(false);
-      showMiniFloatingLayout(false);
+      syncVideoUiFromSettings(false);
+    } else {
+      updateSpeakerButton(false);
     }
 
     return contentView;
@@ -916,8 +990,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
   @Override
   public void onPrepareToShow () {
     super.onPrepareToShow();
-    if (!UI.isTablet()) {
-      context().setOrientation(BaseActivity.getAndroidOrientationPortrait());
+    callUiVisible = true;
+    updateKeepScreenOn();
+    updateVideoOrientation();
+    resetUiAutoHide();
+    if (!isCallReady() && callSettings != null && callSettings.isCameraSharing() && !TD.isFinished(call)) {
+      startPreCallCameraPreview(callSettings.isCameraFrontFacing());
     }
     // Also once the passcode is entered, before the screens show again
     if (!isClosed && isMissedUnderPasscode() && !TD.isFreshMissedCall(
@@ -934,6 +1012,11 @@ public class CallController extends ViewController<CallController.Arguments> imp
   @Override
   public void onCleanAfterHide () {
     super.onCleanAfterHide();
+    callUiVisible = false;
+    UI.cancel(hideUiRunnable);
+    setUiHidden(false, false);
+    setKeepScreenOn(false);
+    stopPreCallCameraPreview();
     if (!UI.isTablet()) {
       context().setOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     }
@@ -1001,7 +1084,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
         break;
       }
       case ANIMATOR_FLASH_ID: {
-        stateView.setAlpha(factor <= .5f ? 1f - (factor / .5f) : (factor - .5f) / .5f);
+        stateFlashFactor = factor <= .5f ? 1f - (factor / .5f) : (factor - .5f) / .5f;
+        updateUiAlpha();
         break;
       }
       case ANIMATOR_EMOJI_VISIBILITY_ID: {
@@ -1013,9 +1097,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
         break;
       }
       case ANIMATOR_STRENGTH: {
-        if (strengthView != null) {
-          strengthView.setAlpha(factor);
-        }
+        strengthFactor = factor;
+        updateUiAlpha();
+        break;
+      }
+      case ANIMATOR_UI_VISIBILITY: {
+        setUiFactor(factor);
         break;
       }
     }
@@ -1043,6 +1130,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     if (viewId == R.id.btn_emoji) {
       if (isEmojiVisible) {
         setEmojiExpanded(true);
+        showEmojiTooltip();
       }
     } else if (viewId == R.id.btn_mute) {
       if (!TD.isFinished(call)) {
@@ -1056,28 +1144,21 @@ public class CallController extends ViewController<CallController.Arguments> imp
         if (callSettings == null) {
           callSettings = new CallSettings(tdlib, call.id);
         }
-        if (callSettings.isSpeakerModeEnabled()) {
-          callSettings.setSpeakerMode(CallSettings.SPEAKER_MODE_EARPIECE);
-        } else {
-          callSettings.toggleSpeakerMode(this);
-        }
+        callSettings.toggleSpeakerMode(this);
       }
     } else if (viewId == R.id.btn_camera) {
       if (!TD.isFinished(call)) {
         if (callSettings == null) {
           callSettings = new CallSettings(tdlib, call.id);
         }
-        boolean switchFromScreenSharing = callSettings.isScreenSharing();
-        boolean enableCamera = switchFromScreenSharing || callSettings.getLocalCameraState() == VoIPFloatingLayout.STATE_GONE;
+        if (callSettings.isScreenSharing()) {
+          stopScreenSharing();
+          return;
+        }
+        boolean enableCamera = callSettings.getLocalCameraState() == VoIPFloatingLayout.STATE_GONE;
         Runnable applyCameraState = () -> {
           if (isDestroyed() || TD.isFinished(call)) {
             return;
-          }
-          if (switchFromScreenSharing) {
-            callSettings.setScreenSharing(false);
-            videoButtonView.setIcon(R.drawable.baseline_videocam_24);
-            otherOptionsContainer.setVisibility(View.VISIBLE);
-            messageButtonContainer.setVisibility(View.GONE);
           }
           setCameraSharingEnabled(enableCamera);
         };
@@ -1102,12 +1183,26 @@ public class CallController extends ViewController<CallController.Arguments> imp
               return true;
             });
         };
+        Runnable proceedEnableCamera = () -> {
+          if (isDestroyed() || TD.isFinished(call)) {
+            return;
+          }
+          if (Settings.instance().ntgCallsAskCamera()) {
+            askCamera.run();
+          } else {
+            if (callSettings == null) {
+              callSettings = new CallSettings(tdlib, call.id);
+            }
+            callSettings.setCameraFrontFacing(Settings.instance().ntgCallsDefaultCameraFront());
+            applyCameraState.run();
+          }
+        };
         if (enableCamera && !hasCameraPermission()) {
-          BaseActivity activity = UI.getUiContext();
+          BaseActivity activity = context();
           if (activity != null) {
             activity.requestCameraPermissionForCall((code, permissions, grantResults, grantCount) -> {
               if (grantCount > 0) {
-                askCamera.run();
+                proceedEnableCamera.run();
               } else if (!isDestroyed()) {
                 UI.showToast(R.string.cam_hint, Toast.LENGTH_SHORT);
               }
@@ -1116,12 +1211,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
           return;
         }
         if (enableCamera) {
-          if (Settings.instance().ntgCallsAskCamera()) {
-            askCamera.run();
-          } else {
-            callSettings.setCameraFrontFacing(Settings.instance().ntgCallsDefaultCameraFront());
-            applyCameraState.run();
-          }
+          proceedEnableCamera.run();
         } else {
           applyCameraState.run();
         }
@@ -1142,24 +1232,6 @@ public class CallController extends ViewController<CallController.Arguments> imp
         ids.add(R.id.btn_openChat);
         titles.add(Lang.getString(R.string.VoipSendMessage));
         icons.add(R.drawable.baseline_chat_bubble_24);
-        if (callSettings.isCameraSharing()) {
-          ids.add(R.id.btn_speaker);
-          switch (callSettings.getSpeakerMode()) {
-            case CallSettings.SPEAKER_MODE_EARPIECE:
-              titles.add(Lang.getString(R.string.VoipAudioRoutingEarpiece));
-              icons.add(R.drawable.baseline_phone_in_talk_24);
-              break;
-            case CallSettings.SPEAKER_MODE_SPEAKER:
-            case CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT:
-              titles.add(Lang.getString(R.string.VoipAudioRoutingSpeaker));
-              icons.add(R.drawable.baseline_volume_up_24);
-              break;
-            case CallSettings.SPEAKER_MODE_BLUETOOTH:
-              titles.add(Lang.getString(R.string.VoipAudioRoutingBluetooth));
-              icons.add(R.drawable.baseline_bluetooth_24);
-              break;
-          }
-        }
         showOptions(null, ids.stream().mapToInt(Integer::intValue).toArray(), titles.toArray(new String[0]), null, icons.stream().mapToInt(Integer::intValue).toArray(), (itemView, id) -> {
           handleMenuClick(id);
           return true;
@@ -1177,16 +1249,28 @@ public class CallController extends ViewController<CallController.Arguments> imp
           callSettings = new CallSettings(tdlib, call.id);
         }
         callSettings.setCameraFrontFacing(!callSettings.isCameraFrontFacing());
-        currentUserTextureView.showWaitFrame();
-        currentUserTextureView.renderer.setMirror(callSettings.isCameraFrontFacing());
       }
     } else if (viewId == R.id.btn_screenCapture) {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
         return;
       }
-      MediaProjectionManager mediaProjectionManager = (MediaProjectionManager) UI.getContext().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-      UI.startActivityForResult(mediaProjectionManager.createScreenCaptureIntent(), SCREEN_CAPTURE_REQUEST_CODE);
+      MediaProjectionManager mediaProjectionManager = (MediaProjectionManager) context().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+      if (mediaProjectionManager != null) {
+        context().putActivityResultHandler(Intents.ACTIVITY_RESULT_SCREEN_CAPTURE, this);
+        context().startActivityForResult(mediaProjectionManager.createScreenCaptureIntent(), Intents.ACTIVITY_RESULT_SCREEN_CAPTURE);
+      }
     }
+  }
+
+  private void stopScreenSharing () {
+    if (callSettings == null || !callSettings.isScreenSharing()) {
+      return;
+    }
+    callSettings.setScreenSharing(false);
+    if (!callSettings.isCameraSharing()) {
+      callSettings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+    }
+    syncVideoUiFromSettings(true);
   }
 
   private boolean canShowScreenSharing() {
@@ -1202,24 +1286,36 @@ public class CallController extends ViewController<CallController.Arguments> imp
     if (callSettings == null) {
       return;
     }
-    callSettings.setCameraSharing(enabled);
     callSettings.setLocalCameraState(enabled ? callSettings.getAvailableLocalCameraState() : VoIPFloatingLayout.STATE_GONE);
-    flipCameraButtonContainer.setVisibility(enabled ? View.VISIBLE : View.GONE);
-    speakerButtonContainer.setVisibility(enabled ? View.GONE : View.VISIBLE);
-    if (enabled) {
-      currentUserTextureView.renderer.setMirror(callSettings.isCameraFrontFacing());
-      currentUserTextureView.setIsCamera(true);
-      currentUserTextureView.setIsScreencast(false);
-      currentUserTextureView.initRenderer(JavaVideoCapturerModule.getSharedEGLContext());
-    } else {
-      currentUserTextureView.stopCapturing();
+    callSettings.setCameraSharing(enabled);
+    syncVideoUiFromSettings(true);
+  }
+
+  private boolean isCallReady () {
+    return call != null && call.state.getConstructor() == TdApi.CallStateReady.CONSTRUCTOR;
+  }
+
+  private void startPreCallCameraPreview (boolean frontFacing) {
+    if (preCallCameraPreview == null || isDestroyed() || isCallReady() || call == null || TD.isFinished(call)) {
+      return;
     }
-    showFloatingLayout(true);
+    if (preCallCameraPreview.getView().getVisibility() != View.VISIBLE) {
+      preCallCameraPreview.getView().setVisibility(View.VISIBLE);
+    }
+    preCallCameraPreview.start(frontFacing);
+  }
+
+  private void stopPreCallCameraPreview () {
+    if (preCallCameraPreview == null || preCallCameraPreview.getView().getVisibility() != View.VISIBLE) {
+      return;
+    }
+    preCallCameraPreview.stop();
+    preCallCameraPreview.getView().setVisibility(View.GONE);
   }
 
   @Override
   public void onActivityResult (int requestCode, int resultCode, Intent data) {
-    if (requestCode == SCREEN_CAPTURE_REQUEST_CODE) {
+    if (requestCode == Intents.ACTIVITY_RESULT_SCREEN_CAPTURE) {
       if (isDestroyed() || TD.isFinished(call) || data == null) {
         return;
       }
@@ -1228,18 +1324,78 @@ public class CallController extends ViewController<CallController.Arguments> imp
       }
       if (resultCode == Activity.RESULT_OK && !callSettings.isCameraSharing()) {
         JavaVideoCapturerModule.setMediaProjectionPermissionResult(data);
-        callSettings.setScreenSharing(true);
-        videoButtonView.setIcon(R.drawable.baseline_share_arrow_24);
-        videoButtonView.setIsActive(true, true);
         callSettings.setLocalCameraState(callSettings.getAvailableLocalCameraState());
-        otherOptionsContainer.setVisibility(View.GONE);
-        messageButtonContainer.setVisibility(View.VISIBLE);
-        currentUserTextureView.initRenderer(JavaVideoCapturerModule.getSharedEGLContext());
-        currentUserTextureView.setIsCamera(false);
-        currentUserTextureView.setIsScreencast(true);
-        showFloatingLayout(true);
+        callSettings.setScreenSharing(true);
+        syncVideoUiFromSettings(true);
       }
     }
+  }
+
+  private void syncVideoUiFromSettings (boolean animated) {
+    if (isDestroyed() || callSettings == null || currentUserTextureView == null) {
+      return;
+    }
+    boolean isCameraSharing = callSettings.isCameraSharing();
+    boolean isScreenSharing = callSettings.isScreenSharing();
+    int localState = callSettings.getLocalCameraState();
+    int remoteState = callSettings.getRemoteCameraState();
+    cachedLocalCameraState = localState;
+    cachedRemoteCameraState = remoteState;
+
+    if (isScreenSharing) {
+      videoButtonView.setIcon(R.drawable.baseline_share_arrow_24);
+      otherOptionsContainer.setVisibility(View.GONE);
+      messageButtonContainer.setVisibility(View.VISIBLE);
+    } else {
+      videoButtonView.setIcon(R.drawable.baseline_videocam_24);
+      TGCallService service = TGCallService.currentInstance();
+      if ((service != null && service.isInitiated()) || isCameraSharing) {
+        otherOptionsContainer.setVisibility(View.VISIBLE);
+        messageButtonContainer.setVisibility(View.GONE);
+      }
+    }
+    videoButtonView.invalidate();
+    videoButtonView.setIsActive(localState != VoIPFloatingLayout.STATE_GONE || isScreenSharing, animated && isFocused());
+    flipCameraButtonContainer.setVisibility(isCameraSharing ? View.VISIBLE : View.GONE);
+    speakerButtonContainer.setVisibility(View.VISIBLE);
+    flipCameraButtonView.setIsActive(!callSettings.isCameraFrontFacing(), animated && isFocused());
+    flipCameraButtonView.setIcon(!callSettings.isCameraFrontFacing() ? R.drawable.baseline_camera_rear_24 : R.drawable.baseline_camera_front_24);
+    flipCameraButtonView.invalidate();
+
+    currentUserTextureView.setIsCamera(isCameraSharing);
+    currentUserTextureView.renderer.setMirror(callSettings.isCameraFrontFacing() && isCameraSharing);
+    currentUserTextureView.setIsScreencast(isScreenSharing);
+
+    if (isCameraSharing && localState != VoIPFloatingLayout.STATE_GONE) {
+      currentUserTextureView.initRenderer(JavaVideoCapturerModule.getSharedEGLContext());
+    } else if (lastSyncedCameraSharing || (!isCameraSharing && !isScreenSharing)) {
+      currentUserTextureView.stopCapturing();
+    }
+
+    if (remoteState != VoIPFloatingLayout.STATE_GONE) {
+      callingUserTextureView.initRenderer(JavaVideoCapturerModule.getSharedEGLContext());
+      initMiniRenderer();
+      callingUserTextureView.setVisibility(View.VISIBLE);
+      callingUserTextureView.setAlpha(callSettings.isRemoteVideoPaused() ? 0.5f : 1f);
+      callingUserMiniTextureRenderer.setAlpha(callSettings.isRemoteVideoPaused() ? 0.5f : 1f);
+    } else if (lastSyncedRemoteCameraState != VoIPFloatingLayout.STATE_GONE || !animated) {
+      callingUserTextureView.setVisibility(View.GONE);
+      callingUserTextureView.setAlpha(1f);
+      callingUserTextureView.stopCapturing();
+      releaseMiniRenderer();
+    }
+
+    if (!animated || localState != lastSyncedLocalCameraState || isScreenSharing != lastSyncedScreenSharing || isCameraSharing != lastSyncedCameraSharing) {
+      showFloatingLayout(animated);
+    }
+    if (!animated || remoteState != lastSyncedRemoteCameraState) {
+      showMiniFloatingLayout(animated);
+    }
+
+    lastSyncedCameraSharing = isCameraSharing;
+    lastSyncedScreenSharing = isScreenSharing;
+    lastSyncedLocalCameraState = localState;
+    lastSyncedRemoteCameraState = remoteState;
   }
 
 
@@ -1309,7 +1465,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
           if (currentUserCameraFloatingLayout.getTag() != null && (int) currentUserCameraFloatingLayout.getTag() == VoIPFloatingLayout.STATE_FLOATING) {
             animatorSet.playTogether(
               ObjectAnimator.ofFloat(currentUserCameraFloatingLayout, View.SCALE_X, currentUserCameraFloatingLayout.getScaleX(), 0.7f),
-              ObjectAnimator.ofFloat(currentUserCameraFloatingLayout, View.SCALE_Y, currentUserCameraFloatingLayout.getScaleX(), 0.7f)
+              ObjectAnimator.ofFloat(currentUserCameraFloatingLayout, View.SCALE_Y, currentUserCameraFloatingLayout.getScaleY(), 0.7f)
             );
           }
           cameraShowingAnimator = animatorSet;
@@ -1362,38 +1518,37 @@ public class CallController extends ViewController<CallController.Arguments> imp
       if ((currentUserCameraFloatingLayout.getTag() == null || (int) currentUserCameraFloatingLayout.getTag() != VoIPFloatingLayout.STATE_FLOATING) && currentUserCameraFloatingLayout.relativePositionToSetX < 0) {
         currentUserCameraFloatingLayout.setRelativePosition(1f, 1f);
       }
+      if (switchToFloatAnimated && cameraShowingAnimator != null) {
+        cameraShowingAnimator.removeAllListeners();
+        cameraShowingAnimator.cancel();
+        cameraShowingAnimator = null;
+        currentUserCameraFloatingLayout.setAlpha(1f);
+        currentUserCameraFloatingLayout.setScaleX(1f);
+        currentUserCameraFloatingLayout.setScaleY(1f);
+      }
       currentUserCameraFloatingLayout.setFloatingMode(state == VoIPFloatingLayout.STATE_FLOATING, switchToFloatAnimated);
     }
     currentUserCameraFloatingLayout.setTag(state);
   }
 
-  private void setupVideoFrameListeners(TGCallService service) {
-    service.setRemoteSourceChangeCallback((chatId, remoteSource) -> AndroidUtils.runOnUIThread(() -> {
-      if (isDestroyed() || callSettings == null) {
-        return;
+  private static void copyPlane (byte[] src, int srcOffset, int width, int height, ByteBuffer dst, int dstStride) {
+    dst.clear();
+    if (dstStride == width) {
+      dst.put(src, srcOffset, width * height);
+    } else {
+      for (int row = 0; row < height; row++) {
+        dst.position(row * dstStride);
+        dst.put(src, srcOffset + row * width, width);
       }
-      if (remoteSource.device == StreamDevice.CAMERA || remoteSource.device == StreamDevice.SCREEN) {
-        var currentUserActive = callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE;
-        if (remoteSource.state == StreamStatus.ACTIVE) {
-          callSettings.setRemoteCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
-          callingUserTextureView.setVisibility(View.VISIBLE);
-          callingUserTextureView.initRenderer(JavaVideoCapturerModule.getSharedEGLContext());
-          initMiniRenderer();
-          if (currentUserActive) callSettings.setLocalCameraState(VoIPFloatingLayout.STATE_FLOATING);
-        } else if (remoteSource.state == StreamStatus.IDLING) {
-          callSettings.setRemoteCameraState(VoIPFloatingLayout.STATE_GONE);
-          callingUserTextureView.setVisibility(View.GONE);
-          callingUserTextureView.stopCapturing();
-          if (callingUserMiniRendererInitialized) {
-            callingUserMiniTextureRenderer.release();
-            callingUserMiniRendererInitialized = false;
-          }
-          if (currentUserActive) callSettings.setLocalCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
-        }
-        if (currentUserActive) showFloatingLayout(true);
-        showMiniFloatingLayout(true);
-      }
-    }));
+    }
+    dst.rewind();
+  }
+
+  private void setupVideoFrameListeners (TGCallService service) {
+    if (boundVideoService == service) {
+      return;
+    }
+    boundVideoService = service;
     service.setFrameCallback((chatId, streamMode, streamDevice, frameList) -> {
       if (isDestroyed() || frameList == null || frameList.isEmpty()) {
         return;
@@ -1401,19 +1556,31 @@ public class CallController extends ViewController<CallController.Arguments> imp
       if (streamDevice != StreamDevice.CAMERA && streamDevice != StreamDevice.SCREEN) {
         return;
       }
-      var rawFrame = frameList.get(0);
-      if (rawFrame.data == null || rawFrame.frame_data.width <= 0 || rawFrame.frame_data.height <= 0) {
+      int localState = cachedLocalCameraState;
+      int remoteState = cachedRemoteCameraState;
+      if (streamMode == io.github.pytgcalls.media.StreamMode.CAPTURE && localState == VoIPFloatingLayout.STATE_GONE) {
         return;
       }
-      int ySize = rawFrame.frame_data.width * rawFrame.frame_data.height;
-      int uvSize = ySize / 4;
+      if (streamMode == io.github.pytgcalls.media.StreamMode.PLAYBACK && remoteState == VoIPFloatingLayout.STATE_GONE) {
+        return;
+      }
+      var rawFrame = frameList.get(0);
+      int width = rawFrame.frame_data.width;
+      int height = rawFrame.frame_data.height;
+      if (rawFrame.data == null || width <= 0 || height <= 0) {
+        return;
+      }
+      int ySize = width * height;
+      int chromaWidth = (width + 1) / 2;
+      int chromaHeight = (height + 1) / 2;
+      int uvSize = chromaWidth * chromaHeight;
       if (rawFrame.data.length < ySize + uvSize * 2) {
         return;
       }
-      var i420Buffer = JavaI420Buffer.allocate(rawFrame.frame_data.width, rawFrame.frame_data.height);
-      i420Buffer.getDataY().put(rawFrame.data, 0, ySize).flip();
-      i420Buffer.getDataU().put(rawFrame.data, ySize, uvSize).flip();
-      i420Buffer.getDataV().put(rawFrame.data, ySize + uvSize, uvSize).flip();
+      var i420Buffer = JavaI420Buffer.allocate(width, height);
+      copyPlane(rawFrame.data, 0, width, height, i420Buffer.getDataY(), i420Buffer.getStrideY());
+      copyPlane(rawFrame.data, ySize, chromaWidth, chromaHeight, i420Buffer.getDataU(), i420Buffer.getStrideU());
+      copyPlane(rawFrame.data, ySize + uvSize, chromaWidth, chromaHeight, i420Buffer.getDataV(), i420Buffer.getStrideV());
       int rotation = 0;
       switch (rawFrame.frame_data.rotation) {
         case VIDEO_ROTATION_90 -> rotation = 90;
@@ -1421,35 +1588,31 @@ public class CallController extends ViewController<CallController.Arguments> imp
         case VIDEO_ROTATION_270 -> rotation = 270;
       }
       VideoFrame frame = new VideoFrame(i420Buffer, rotation, System.nanoTime());
-      // Frames arrive from a native media thread: hand them to the UI thread.
-      AndroidUtils.runOnUIThread(() -> {
-        try {
-          if (isDestroyed() || callSettings == null) {
-            return;
-          }
-          switch (streamMode) {
-            case CAPTURE:
-              if (callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
-                currentUserTextureView.onFrame(frame);
-              }
-              break;
-            case PLAYBACK:
-              switch (callSettings.getRemoteCameraState()) {
-                case VoIPFloatingLayout.STATE_FULLSCREEN:
-                  callingUserTextureView.onFrame(frame);
-                  break;
-                case VoIPFloatingLayout.STATE_FLOATING:
+      try {
+        switch (streamMode) {
+          case CAPTURE:
+            if (cachedLocalCameraState != VoIPFloatingLayout.STATE_GONE) {
+              currentUserTextureView.onFrame(frame);
+            }
+            break;
+          case PLAYBACK:
+            switch (cachedRemoteCameraState) {
+              case VoIPFloatingLayout.STATE_FULLSCREEN:
+                callingUserTextureView.onFrame(frame);
+                break;
+              case VoIPFloatingLayout.STATE_FLOATING:
+                synchronized (miniRendererLock) {
                   if (callingUserMiniRendererInitialized) {
                     callingUserMiniTextureRenderer.onFrame(frame);
                   }
-                  break;
-              }
-              break;
-          }
-        } finally {
-          frame.release(); // also releases the underlying I420 buffer
+                }
+                break;
+            }
+            break;
         }
-      });
+      } finally {
+        frame.release(); // also releases the underlying I420 buffer
+      }
     });
   }
 
@@ -1543,6 +1706,15 @@ public class CallController extends ViewController<CallController.Arguments> imp
     if (!isDestroyed()) {
       callSettings = settings;
       updateCallButtons();
+      syncVideoUiFromSettings(true);
+      updateUiAutoHide();
+      updateKeepScreenOn();
+      updateVideoOrientation();
+      if (!isCallReady() && settings.isCameraSharing()) {
+        startPreCallCameraPreview(settings.isCameraFrontFacing());
+      } else if (isCallReady() || !settings.isCameraSharing()) {
+        stopPreCallCameraPreview();
+      }
     }
   }
 
@@ -1586,10 +1758,22 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   private void updateCallState () {
     updateLoop();
+    TGCallService service = TGCallService.currentInstance();
+    if (isCallReady()) {
+      // Release CameraX preview before NTgCalls opens the camera to avoid CAMERA_IN_USE conflicts.
+      stopPreCallCameraPreview();
+      if (service != null && boundVideoService == null) {
+        setupVideoFrameListeners(service);
+      }
+    } else if (TD.isFinished(call)) {
+      stopPreCallCameraPreview();
+    }
     String str;
     callDuration = tdlib.context().calls().getCallDuration(tdlib, call.id);
     if (previousCallState != null && call.state.getConstructor() == TdApi.CallStateHangingUp.CONSTRUCTOR) {
       str = TD.getCallState2(call, previousCallState, callDuration, false);
+    } else if (isCallReady() && service != null && service.isReconnecting()) {
+      str = Lang.getString(R.string.VoipEstablishing);
     } else {
       str = TD.getCallState(call, callDuration, false);
       if (!call.isOutgoing && call.state.getConstructor() == TdApi.CallStatePending.CONSTRUCTOR && tdlib.context().isMultiUser()) {
@@ -1607,9 +1791,18 @@ public class CallController extends ViewController<CallController.Arguments> imp
     setButtonsVisible(isEnded || (!TD.isFinished(call) && !isIncoming), isFocused());
     muteButtonView.setVisibility(isEnded ? View.INVISIBLE : View.VISIBLE);
     speakerButtonView.setVisibility(isEnded ? View.INVISIBLE : View.VISIBLE);
+    if (isEnded) {
+      videoButtonContainer.setVisibility(View.GONE);
+      flipCameraButtonContainer.setVisibility(View.GONE);
+      otherOptionsContainer.setVisibility(View.GONE);
+      messageButtonContainer.setVisibility(View.VISIBLE);
+    }
     updateEmoji();
     updateFlashing();
     updateCallStrength();
+    updateUiAutoHide();
+    updateKeepScreenOn();
+    updateVideoOrientation();
   }
 
   private boolean hadFocus;
@@ -1625,16 +1818,153 @@ public class CallController extends ViewController<CallController.Arguments> imp
   }
 
   private void updateControlsAlpha () {
-    float alpha = lastHeaderFactor * buttonsFactor;
+    float alpha = lastHeaderFactor * buttonsFactor * uiVisibilityFactor;
     buttonWrap.setAlpha(alpha);
     buttonWrap.setTranslationY((1f - lastHeaderFactor) * buttonWrap.getMeasuredHeight() * .2f);
+  }
+
+  private void updateUiAlpha () {
+    if (nameView != null) {
+      nameView.setAlpha(uiVisibilityFactor);
+    }
+    if (stateView != null) {
+      stateView.setAlpha(uiVisibilityFactor * stateFlashFactor);
+    }
+    if (brandWrap != null) {
+      brandWrap.setAlpha(lastHeaderFactor * uiVisibilityFactor);
+    }
+    if (strengthView != null) {
+      strengthView.setAlpha(strengthFactor * uiVisibilityFactor);
+    }
+    if (callControlsLayout != null) {
+      callControlsLayout.setAlpha(uiVisibilityFactor);
+    }
+    if (buttonWrap != null) {
+      updateControlsAlpha();
+    }
+    if (emojiViewSmall != null) {
+      updateEmojiFactors();
+    }
+  }
+
+  private void setUiFactor (float factor) {
+    if (this.uiVisibilityFactor != factor) {
+      this.uiVisibilityFactor = factor;
+      updateUiAlpha();
+      if (currentUserCameraFloatingLayout != null) {
+        currentUserCameraFloatingLayout.setUiVisibilityFactor(factor);
+      }
+      if (callingUserMiniFloatingLayout != null) {
+        callingUserMiniFloatingLayout.setUiVisibilityFactor(factor);
+      }
+      if (avatarView != null) {
+        avatarView.invalidate();
+      }
+    }
+  }
+
+  private void setUiHidden (boolean hidden, boolean animated) {
+    if (this.uiHidden == hidden) {
+      return;
+    }
+    this.uiHidden = hidden;
+    float target = hidden ? 0f : 1f;
+    if (animated) {
+      if (uiVisibilityAnimator == null) {
+        uiVisibilityAnimator = new FactorAnimator(ANIMATOR_UI_VISIBILITY, this, AnimatorUtils.DECELERATE_INTERPOLATOR, DURATION_UI_FADE, uiVisibilityFactor);
+      }
+      uiVisibilityAnimator.animateTo(target);
+    } else {
+      if (uiVisibilityAnimator != null) {
+        uiVisibilityAnimator.forceFactor(target);
+      }
+      setUiFactor(target);
+    }
+  }
+
+  private boolean isVideoStreamActive () {
+    // Outgoing calls are created with isVideo=false, so the real criterion is whether video is
+    // actually flowing: either our camera/screen share or the remote participant's video.
+    return !isDestroyed() && callUiVisible && call != null && !TD.isFinished(call) && callSettings != null &&
+      (callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE ||
+        callSettings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE);
+  }
+
+  private boolean isVideoUiActive () {
+    return isVideoStreamActive() && call.state.getConstructor() == TdApi.CallStateReady.CONSTRUCTOR;
+  }
+
+  private void updateUiAutoHide () {
+    boolean active = isVideoUiActive();
+    if (this.videoUiActive != active) {
+      this.videoUiActive = active;
+      UI.cancel(hideUiRunnable);
+      if (active) {
+        setUiHidden(false, false);
+        UI.post(hideUiRunnable, CALL_UI_HIDE_DELAY);
+      } else {
+        setUiHidden(false, true);
+      }
+    }
+  }
+
+  private void resetUiAutoHide () {
+    UI.cancel(hideUiRunnable);
+    if (uiHidden) {
+      setUiHidden(false, true);
+    }
+    if (isVideoUiActive()) {
+      UI.post(hideUiRunnable, CALL_UI_HIDE_DELAY);
+    }
+  }
+
+  private void setKeepScreenOn (boolean enabled) {
+    if (this.keepScreenOnEnabled != enabled) {
+      this.keepScreenOnEnabled = enabled;
+      context().setScreenFlagEnabled(BaseActivity.SCREEN_FLAG_VIDEO_CALL, enabled);
+    }
+  }
+
+  private void updateKeepScreenOn () {
+    setKeepScreenOn(isVideoStreamActive());
+  }
+
+  private void updateVideoOrientation () {
+    if (!UI.isTablet() && callUiVisible) {
+      context().setOrientation(isVideoStreamActive()
+        ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        : BaseActivity.getAndroidOrientationPortrait());
+    }
+  }
+
+  private void updateSpeakerButton (boolean animated) {
+    if (speakerButtonView == null) {
+      return;
+    }
+    int mode = callSettings != null ? callSettings.getSpeakerMode() : CallSettings.SPEAKER_MODE_EARPIECE;
+    TGCallService service = TGCallService.currentInstance();
+    boolean hasHeadset = service != null && service.isAnyHeadsetConnected();
+    @DrawableRes int iconRes;
+    boolean isActive;
+    if (mode == CallSettings.SPEAKER_MODE_BLUETOOTH && hasHeadset) {
+      iconRes = R.drawable.baseline_bluetooth_24;
+      isActive = true;
+    } else if (mode == CallSettings.SPEAKER_MODE_SPEAKER || mode == CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT) {
+      iconRes = R.drawable.baseline_volume_up_24;
+      isActive = true;
+    } else {
+      iconRes = R.drawable.baseline_phone_in_talk_24;
+      isActive = false;
+    }
+    speakerButtonView.setIcon(iconRes);
+    speakerButtonView.setIsActive(isActive, animated);
   }
 
   private void updateCallButtons () {
     if (buttonWrap != null) {
       muteButtonView.setIsActive(callSettings != null && callSettings.isMicMuted(), isFocused());
-      speakerButtonView.setIsActive(callSettings != null && callSettings.isSpeakerModeEnabled(), isFocused());
-      videoButtonView.setIsActive(callSettings != null && callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE, isFocused());
+      updateSpeakerButton(isFocused());
+      videoButtonView.setIsActive(callSettings != null && (callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE || callSettings.isScreenSharing()), isFocused());
       flipCameraButtonView.setIsActive(callSettings != null && !callSettings.isCameraFrontFacing(), isFocused());
       flipCameraButtonView.setIcon(callSettings != null && !callSettings.isCameraFrontFacing() ? R.drawable.baseline_camera_rear_24 : R.drawable.baseline_camera_front_24);
     }
@@ -1658,7 +1988,9 @@ public class CallController extends ViewController<CallController.Arguments> imp
       emojiViewSmall.setText(result);
       emojiViewBig.setText(result);
 
-      if (!hadEmojiSinceStart) {
+      if (!hadEmojiSinceStart && !emojiTooltipShown && !Settings.instance().wasCallEmojiHintShown()) {
+        emojiTooltipShown = true;
+        Settings.instance().setCallEmojiHintShown(true);
         showEmojiTooltip();
       }
     }
@@ -1667,7 +1999,17 @@ public class CallController extends ViewController<CallController.Arguments> imp
   }
 
   private void showEmojiTooltip () {
-    context().tooltipManager().builder(emojiViewSmall).controller(this).show(tdlib, Lang.getStringBold(R.string.CallEmojiHint, TD.getUserSingleName(call.userId, user)));
+    if (context().tooltipManager() == null || emojiViewSmall == null) {
+      return;
+    }
+    if (emojiTooltip != null) {
+      emojiTooltip.hideNow();
+    }
+    emojiTooltip = context().tooltipManager()
+      .builder(emojiViewSmall)
+      .controller(this)
+      .show(tdlib, Lang.getStringBold(R.string.CallEmojiHint, TD.getUserSingleName(call.userId, user)))
+      .hideDelayed(3500, TimeUnit.MILLISECONDS);
   }
 
   private boolean isEmojiVisible;
@@ -1731,11 +2073,11 @@ public class CallController extends ViewController<CallController.Arguments> imp
   private static float EMOJI_EXPAND_FACTOR = DESIRED_EMOJI_EXPAND_FACTOR;
 
   private void updateEmojiFactors () {
-    emojiViewSmall.setAlpha(MathUtils.clamp(emojiVisibilityFactor * (1f - Math.max(1f - lastHeaderFactor, emojiExpandFactor >= .5f ? (emojiExpandFactor - .5f) / .5f : 0f))));
+    emojiViewSmall.setAlpha(MathUtils.clamp(uiVisibilityFactor * emojiVisibilityFactor * (1f - Math.max(1f - lastHeaderFactor, emojiExpandFactor >= .5f ? (emojiExpandFactor - .5f) / .5f : 0f))));
     emojiViewSmall.setScaleX(1f + emojiExpandFactor * (EMOJI_EXPAND_FACTOR - 1f));
     emojiViewSmall.setScaleY(1f + emojiExpandFactor * (EMOJI_EXPAND_FACTOR - 1f));
 
-    float bigAlpha = MathUtils.clamp(emojiVisibilityFactor * emojiExpandFactor);
+    float bigAlpha = MathUtils.clamp(uiVisibilityFactor * emojiVisibilityFactor * emojiExpandFactor);
     emojiViewBig.setAlpha(bigAlpha);
     emojiViewHint.setAlpha(bigAlpha);
     float factor = 1f / EMOJI_EXPAND_FACTOR;
@@ -1816,18 +2158,74 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   public void replaceCall (TdApi.Call call) {
     tdlib.cache().unsubscribeFromCallUpdates(this.call.id, this);
+    stopPreCallCameraPreview();
+    if (boundVideoService != null) {
+      boundVideoService.clearUiVideoCallbacks();
+      boundVideoService = null;
+    }
+    if (currentUserTextureView != null) {
+      currentUserTextureView.stopCapturing();
+    }
+    if (callingUserTextureView != null) {
+      callingUserTextureView.stopCapturing();
+      callingUserTextureView.setVisibility(View.GONE);
+      callingUserTextureView.setAlpha(1f);
+    }
+    releaseMiniRenderer();
+    if (currentUserCameraFloatingLayout != null) {
+      currentUserCameraFloatingLayout.setVisibility(View.GONE);
+      currentUserCameraFloatingLayout.setTag(VoIPFloatingLayout.STATE_GONE);
+    }
+    if (callingUserMiniFloatingLayout != null) {
+      callingUserMiniFloatingLayout.setVisibility(View.GONE);
+      callingUserMiniFloatingLayout.setTag(null);
+    }
+    cachedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
+    cachedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
+    lastSyncedCameraSharing = false;
+    lastSyncedScreenSharing = false;
+    lastSyncedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
+    lastSyncedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
+
     previousCallState = null;
     updateCall(call);
+    this.callSettings = tdlib.cache().getCallSettings(call.id);
+    updateCallButtons();
+    if (this.callSettings != null) {
+      syncVideoUiFromSettings(false);
+      if (!isCallReady() && this.callSettings.isCameraSharing() && !TD.isFinished(call)) {
+        startPreCallCameraPreview(this.callSettings.isCameraFrontFacing());
+      }
+    } else {
+      videoButtonContainer.setVisibility(View.GONE);
+      flipCameraButtonContainer.setVisibility(View.GONE);
+      otherOptionsContainer.setVisibility(View.GONE);
+      messageButtonContainer.setVisibility(View.VISIBLE);
+    }
     tdlib.cache().subscribeToCallUpdates(call.id, this);
     tdlib.context().calls().acknowledgeCurrentCall(call.id);
+    TGCallService service = TGCallService.currentInstance();
+    if (service != null) {
+      setupVideoFrameListeners(service);
+    }
     updateCallState();
   }
 
   @Override
   public void destroy () {
-    TGCallService service = TGCallService.currentInstance();
+    UI.cancel(hideUiRunnable);
+    setKeepScreenOn(false);
+    stopPreCallCameraPreview();
+    if (emojiTooltip != null) {
+      emojiTooltip.hideNow();
+      emojiTooltip = null;
+    }
+    cachedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
+    cachedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
+    TGCallService service = boundVideoService != null ? boundVideoService : TGCallService.currentInstance();
+    boundVideoService = null;
     if (service != null) {
-      service.clearVideoCallbacks();
+      service.clearUiVideoCallbacks();
     }
     if (currentUserTextureView != null) {
       currentUserTextureView.stopCapturing();
@@ -1835,10 +2233,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     if (callingUserTextureView != null) {
       callingUserTextureView.stopCapturing();
     }
-    if (callingUserMiniTextureRenderer != null && callingUserMiniRendererInitialized) {
-      callingUserMiniTextureRenderer.release();
-      callingUserMiniRendererInitialized = false;
-    }
+    releaseMiniRenderer();
     super.destroy();
     Screen.removeStatusBarHeightListener(this);
     tdlib.cache().unsubscribeFromCallUpdates(call.id, this);

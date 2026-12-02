@@ -97,6 +97,7 @@ public class CameraManagerX extends CameraManager<PreviewView> {
   public void openCamera () {
     this.isOpen = true;
     this.originalFacing = preferFrontFacingCamera();
+    configureCameraX();
     ListenableFuture<ProcessCameraProvider> cameraProviderFuture = ProcessCameraProvider.getInstance(context);
     cameraProviderFuture.addListener(() -> {
       try {
@@ -219,7 +220,6 @@ public class CameraManagerX extends CameraManager<PreviewView> {
     }
 
     try {
-      configureCameraX();
       // A variable number of use-cases can be passed here -
       // camera provides access to CameraControl & CameraInfo
       if (needQrScanner) {
@@ -269,7 +269,11 @@ public class CameraManagerX extends CameraManager<PreviewView> {
   @SuppressWarnings("UnsafeOptInUsageError")
   private static synchronized void configureCameraX () {
     if (!cameraXConfigured) {
-      ProcessCameraProvider.configureInstance(Camera2Config.defaultConfig());
+      try {
+        ProcessCameraProvider.configureInstance(Camera2Config.defaultConfig());
+      } catch (IllegalStateException ignored) {
+        // Already configured (e.g., by CallCameraPreview or default CameraX provider).
+      }
       cameraXConfigured = true;
     }
   }

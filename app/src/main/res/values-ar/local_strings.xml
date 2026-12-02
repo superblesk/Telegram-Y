@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">نسخة تجريبية متفرعة من **Telegram X** تهدف إلى تكافؤ كامل أو عالٍ مع تطبيق تيليجرام القياسي. مبني على **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">سماعة الأذن</string>
+  <string name="VoipAudioRoutingSpeaker">مكبر الصوت</string>
+  <string name="VoipAudioRoutingBluetooth">بلوتوث</string>
+  <string name="VoipScreenSharing">مشاركة الشاشة</string>
+  <string name="VoipSharingYourScreen">أنت تشارك شاشتك</string>
+  <string name="VoipSelectCamera">أي كاميرا يجب استخدامها؟</string>
+  <string name="VoipAskCameraBeforeCall">اسأل عن الكاميرا المستخدمة</string>
+  <string name="VoipDefaultCamera">الكاميرا الافتراضية</string>
+  <string name="VoipFrontCamera">الكاميرا الأمامية</string>
+  <string name="VoipBackCamera">الكاميرا الخلفية</string>
+  <string name="VoipSendMessage">إرسال رسالة</string>
+</resources>

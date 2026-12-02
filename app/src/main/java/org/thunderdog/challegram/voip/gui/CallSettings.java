@@ -23,6 +23,8 @@ import org.thunderdog.challegram.service.TGCallService;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.pytgcalls.ntgcallsx.VoIPFloatingLayout;
 
+import java.util.ArrayList;
+
 public class CallSettings {
   public static final int SPEAKER_MODE_EARPIECE = 0;
   public static final int SPEAKER_MODE_SPEAKER_DEFAULT = 1;
@@ -36,6 +38,7 @@ public class CallSettings {
   private boolean screenSharing;
   private boolean cameraSharing;
   private boolean cameraFrontFacing = true;
+  private boolean remoteVideoPaused;
   private int speakerMode;
   private int localCameraState = VoIPFloatingLayout.STATE_GONE, remoteCameraState = VoIPFloatingLayout.STATE_GONE;
 
@@ -45,7 +48,9 @@ public class CallSettings {
   }
 
   public boolean isEmpty () {
-    return !micMuted && speakerMode == 0;
+    return !micMuted && speakerMode == 0 && !cameraSharing && !screenSharing &&
+      localCameraState == VoIPFloatingLayout.STATE_GONE &&
+      remoteCameraState == VoIPFloatingLayout.STATE_GONE;
   }
 
   public void setMicMuted (boolean isMuted) {
@@ -111,8 +116,22 @@ public class CallSettings {
   public void setRemoteCameraState (int state) {
     if (remoteCameraState != state) {
       remoteCameraState = state;
+      if (state == VoIPFloatingLayout.STATE_GONE) {
+        remoteVideoPaused = false;
+      }
       tdlib.cache().onUpdateCallSettings(callId, this);
     }
+  }
+
+  public void setRemoteVideoPaused (boolean paused) {
+    if (remoteVideoPaused != paused) {
+      remoteVideoPaused = paused;
+      tdlib.cache().onUpdateCallSettings(callId, this);
+    }
+  }
+
+  public boolean isRemoteVideoPaused () {
+    return remoteVideoPaused;
   }
 
   public int getAvailableLocalCameraState () {
@@ -140,23 +159,43 @@ public class CallSettings {
 
   public void toggleSpeakerMode (ViewController<?> controller) {
     TGCallService voip = TGCallService.currentInstance();
-    if (voip == null) {
-      return;
-    }
+    if (voip != null && voip.isAnyHeadsetConnected()) {
+      ArrayList<Integer> ids = new ArrayList<>();
+      ArrayList<String> titles = new ArrayList<>();
+      ArrayList<Integer> icons = new ArrayList<>();
+      if (voip.isBluetoothHeadsetConnected()) {
+        ids.add(R.id.btn_routingBluetooth);
+        titles.add(Lang.getString(R.string.VoipAudioRoutingBluetooth));
+        icons.add(R.drawable.baseline_bluetooth_24);
+      }
+      if (voip.hasEarpiece() || voip.isWiredHeadsetConnected()) {
+        ids.add(R.id.btn_routingEarpiece);
+        titles.add(Lang.getString(R.string.VoipAudioRoutingEarpiece));
+        icons.add(R.drawable.baseline_phone_in_talk_24);
+      }
+      ids.add(R.id.btn_routingSpeaker);
+      titles.add(Lang.getString(R.string.VoipAudioRoutingSpeaker));
+      icons.add(R.drawable.baseline_volume_up_24);
 
-    if (voip.isBluetoothHeadsetConnected() && voip.hasEarpiece()) {
-      controller.showOptions(null, new int[]{R.id.btn_routingBluetooth, R.id.btn_routingEarpiece, R.id.btn_routingSpeaker}, new String[] {Lang.getString(R.string.VoipAudioRoutingBluetooth), Lang.getString(R.string.VoipAudioRoutingEarpiece), Lang.getString(R.string.VoipAudioRoutingSpeaker)}, null, new int[] {R.drawable.baseline_bluetooth_24, R.drawable.baseline_phone_in_talk_24, R.drawable.baseline_volume_up_24}, (itemView, id) -> {
-        if (id == R.id.btn_routingBluetooth) {
-          setSpeakerMode(SPEAKER_MODE_BLUETOOTH);
-        } else if (id == R.id.btn_routingEarpiece) {
-          setSpeakerMode(SPEAKER_MODE_EARPIECE);
-        } else if (id == R.id.btn_routingSpeaker) {
-          setSpeakerMode(SPEAKER_MODE_SPEAKER);
+      controller.showOptions(
+        null,
+        ids.stream().mapToInt(Integer::intValue).toArray(),
+        titles.toArray(new String[0]),
+        null,
+        icons.stream().mapToInt(Integer::intValue).toArray(),
+        (itemView, id) -> {
+          if (id == R.id.btn_routingBluetooth) {
+            setSpeakerMode(SPEAKER_MODE_BLUETOOTH);
+          } else if (id == R.id.btn_routingEarpiece) {
+            setSpeakerMode(SPEAKER_MODE_EARPIECE);
+          } else if (id == R.id.btn_routingSpeaker) {
+            setSpeakerMode(SPEAKER_MODE_SPEAKER);
+          }
+          return true;
         }
-        return true;
-      });
+      );
       return;
     }
-    setSpeakerMode(isSpeakerModeEnabled() ? SPEAKER_MODE_EARPIECE : SPEAKER_MODE_SPEAKER_DEFAULT);
+    setSpeakerMode(isSpeakerModeEnabled() ? SPEAKER_MODE_EARPIECE : SPEAKER_MODE_SPEAKER);
   }
 }

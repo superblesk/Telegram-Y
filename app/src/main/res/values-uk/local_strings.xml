@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Експериментальний форк **Telegram X**, що прагне до повного або високого паритету зі стандартним клієнтом Telegram. Базується на **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">Розмовний динамік</string>
+  <string name="VoipAudioRoutingSpeaker">Динамік</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Демонстрація екрана</string>
+  <string name="VoipSharingYourScreen">Ви ділитеся екраном</string>
+  <string name="VoipSelectCamera">Яку камеру використовувати?</string>
+  <string name="VoipAskCameraBeforeCall">Запитувати, яку камеру використовувати</string>
+  <string name="VoipDefaultCamera">Камера за замовчуванням</string>
+  <string name="VoipFrontCamera">Фронтальна камера</string>
+  <string name="VoipBackCamera">Задня камера</string>
+  <string name="VoipSendMessage">Надіслати повідомлення</string>
+</resources>

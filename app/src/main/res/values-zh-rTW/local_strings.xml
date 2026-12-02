@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">**Telegram X** 的實驗性分支，旨在實現與標準 Telegram 客戶端的完整或高度一致。基於 **TDLib**。</string>
+  <string name="VoipAudioRoutingEarpiece">聽筒</string>
+  <string name="VoipAudioRoutingSpeaker">揚聲器</string>
+  <string name="VoipAudioRoutingBluetooth">藍牙</string>
+  <string name="VoipScreenSharing">螢幕共享</string>
+  <string name="VoipSharingYourScreen">正在共享您的螢幕</string>
+  <string name="VoipSelectCamera">要使用哪個攝影機？</string>
+  <string name="VoipAskCameraBeforeCall">詢問要使用的攝影機</string>
+  <string name="VoipDefaultCamera">預設攝影機</string>
+  <string name="VoipFrontCamera">前置攝影機</string>
+  <string name="VoipBackCamera">後置攝影機</string>
+  <string name="VoipSendMessage">傳送訊息</string>
+</resources>

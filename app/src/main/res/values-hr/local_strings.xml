@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Eksperimentalni fork **Telegram X-a** koji teži potpunoj ili visokoj usklađenosti sa standardnim Telegram klijentom. Temeljeno na **TDLib-u**.</string>
+  <string name="VoipAudioRoutingEarpiece">Slušalica</string>
+  <string name="VoipAudioRoutingSpeaker">Zvučnik</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Dijeljenje zaslona</string>
+  <string name="VoipSharingYourScreen">Dijelite svoj zaslon</string>
+  <string name="VoipSelectCamera">Koju kameru koristiti?</string>
+  <string name="VoipAskCameraBeforeCall">Pitaj koju kameru koristiti</string>
+  <string name="VoipDefaultCamera">Zadana kamera</string>
+  <string name="VoipFrontCamera">Prednja kamera</string>
+  <string name="VoipBackCamera">Stražnja kamera</string>
+  <string name="VoipSendMessage">Pošalji poruku</string>
+</resources>

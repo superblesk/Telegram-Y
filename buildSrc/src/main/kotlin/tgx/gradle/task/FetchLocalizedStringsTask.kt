@@ -151,7 +151,7 @@ abstract class FetchLocalizedStringsTask : DefaultTask() {
 
               if (isDefault) {
                 defaultStrings[name] = value
-              } else if (defaultStrings[name] != value) {
+              } else if (name != "Page1Message" && defaultStrings[name] != value) {
                 if (name == rtlKey) {
                   rtlValue = value
                 } else {
@@ -189,10 +189,11 @@ abstract class FetchLocalizedStringsTask : DefaultTask() {
                       }
                       ${
                         outputStrings.joinToString("\n                      ") {
-                          if (it.first == nameKey || it.second == defaultStrings[it.first])
-                            "<!--<string name=\"${it.first}\">${XmlUtil.escapeXml(it.second)}</string>-->"
+                          val text = it.second.replace("Telegram X", "Telegram Y")
+                          if (it.first == nameKey || text == defaultStrings[it.first])
+                            "<!--<string name=\"${it.first}\">${XmlUtil.escapeXml(text)}</string>-->"
                           else
-                            "<string name=\"${it.first}\">${XmlUtil.escapeXml(it.second)}</string>"
+                            "<string name=\"${it.first}\">${XmlUtil.escapeXml(text)}</string>"
                         }
                       }
                     </resources>

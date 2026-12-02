@@ -1843,7 +1843,7 @@ public class SettingsNotificationController extends RecyclerViewController<Setti
     items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
     items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, R.string.CallRingtoneUserHint));
 
-    if (BuildConfig.USE_NTGCALLS) {
+    if (BuildConfig.CALLS_AVAILABLE) {
       items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
       items.add(new ListItem(
         ListItem.TYPE_RADIO_SETTING,

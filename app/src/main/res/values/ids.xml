@@ -72,6 +72,7 @@
   <item type="id" name="menu_btn_clear" />
   <item type="id" name="menu_btn_stopwatch" />
   <item type="id" name="menu_btn_call" />
+  <item type="id" name="menu_btn_video_call" />
   <item type="id" name="menu_btn_share" />
   <item type="id" name="menu_btn_unpinAll" />
 
@@ -1051,10 +1052,9 @@
   <item type="id" name="btn_log_android" />
 
   <item type="id" name="btn_tdlib" />
-  <item type="id" name="btn_webrtc" />
+  <item type="id" name="btn_ntgcalls" />
   <item type="id" name="btn_ffmpeg" />
   <item type="id" name="btn_webp" />
-  <item type="id" name="btn_tgcalls" />
   <item type="id" name="btn_openssl" />
   <item type="id" name="btn_pushService" />
   <item type="id" name="btn_tdlib_verbosity" />
