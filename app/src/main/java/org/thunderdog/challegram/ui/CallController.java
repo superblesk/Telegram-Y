@@ -1522,6 +1522,14 @@ public class CallController extends ViewController<CallController.Arguments> imp
       if ((currentUserCameraFloatingLayout.getTag() == null || (int) currentUserCameraFloatingLayout.getTag() != VoIPFloatingLayout.STATE_FLOATING) && currentUserCameraFloatingLayout.relativePositionToSetX < 0) {
         currentUserCameraFloatingLayout.setRelativePosition(1f, 1f);
       }
+      if (switchToFloatAnimated && cameraShowingAnimator != null) {
+        cameraShowingAnimator.removeAllListeners();
+        cameraShowingAnimator.cancel();
+        cameraShowingAnimator = null;
+        currentUserCameraFloatingLayout.setAlpha(1f);
+        currentUserCameraFloatingLayout.setScaleX(1f);
+        currentUserCameraFloatingLayout.setScaleY(1f);
+      }
       currentUserCameraFloatingLayout.setFloatingMode(state == VoIPFloatingLayout.STATE_FLOATING, switchToFloatAnimated);
     }
     currentUserCameraFloatingLayout.setTag(state);

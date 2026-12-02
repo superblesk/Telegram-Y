@@ -67,8 +67,8 @@ public class VoIPFloatingLayout extends FrameLayout {
   public boolean alwaysFloating;
   public float savedRelativePositionX;
   public float savedRelativePositionY;
-  public float updatePositionFromX;
-  public float updatePositionFromY;
+  public float updatePositionFromX = -1f;
+  public float updatePositionFromY = -1f;
   public boolean switchingToPip;
 
   OnClickListener tapListener;
@@ -114,24 +114,30 @@ public class VoIPFloatingLayout extends FrameLayout {
   protected void dispatchDraw(@NonNull Canvas canvas) {
     boolean animated = false;
     if (updatePositionFromX >= 0) {
-      if(!isAppearing) {
-        animate().setListener(null).cancel();
+      if (measuredAsFloatingMode != floatingMode) {
+        requestLayout();
+      } else {
+        if(!isAppearing) {
+          animate().setListener(null).cancel();
+        }
+        setTranslationX(updatePositionFromX);
+        setTranslationY(updatePositionFromY);
+        if(!isAppearing) {
+          setScaleX(1f);
+          setScaleY(1f);
+          setAlpha(1f);
+        }
+        updatePositionFromX = -1f;
+        updatePositionFromY = -1f;
       }
-      setTranslationX(updatePositionFromX);
-      setTranslationY(updatePositionFromY);
-      if(!isAppearing) {
-        setScaleX(1f);
-        setScaleY(1f);
-        setAlpha(1f);
-      }
-      updatePositionFromX = -1f;
-      updatePositionFromY = -1f;
     }
 
-    if (relativePositionToSetX >= 0 && floatingMode && getMeasuredWidth() > 0) {
+    if (relativePositionToSetX >= 0 && floatingMode && measuredAsFloatingMode && getMeasuredWidth() > 0) {
       setRelativePositionInternal(relativePositionToSetX, relativePositionToSetY, getMeasuredWidth(), getMeasuredHeight(), animated);
       relativePositionToSetX = -1f;
       relativePositionToSetY = -1f;
+    } else if (relativePositionToSetX >= 0 && floatingMode && !measuredAsFloatingMode) {
+      requestLayout();
     }
     super.dispatchDraw(canvas);
 
@@ -183,9 +189,11 @@ public class VoIPFloatingLayout extends FrameLayout {
       height = (int) (((float) height) * FLOATING_MODE_SCALE);
       measuredAsFloatingMode = true;
     } else {
-      if (!switchingToPip) {
+      if (!switchingToPip && !switchingToFloatingMode) {
         setTranslationX(0);
         setTranslationY(0);
+        setScaleX(1f);
+        setScaleY(1f);
       }
     }
     if (delegate != null) {
@@ -194,11 +202,14 @@ public class VoIPFloatingLayout extends FrameLayout {
 
     super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
 
-    if (getMeasuredHeight() != lastH && getMeasuredWidth() != lastW) {
+    if (getMeasuredHeight() != lastH || getMeasuredWidth() != lastW) {
       path.reset();
       rectF.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
       path.addRoundRect(rectF, Screen.dp(4), Screen.dp(4), Path.Direction.CW);
       path.toggleInverseFillType();
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        invalidateOutline();
+      }
     }
     lastH = getMeasuredHeight();
     lastW = getMeasuredWidth();
@@ -269,7 +280,18 @@ public class VoIPFloatingLayout extends FrameLayout {
       animated = false;
     }
     if (!animated) {
-      if (floatingMode != show) {
+      if (switchingToFloatingMode) {
+        switchingToFloatingMode = false;
+        animate().setListener(null).cancel();
+        if (switchToFloatingModeAnimator != null) {
+          switchToFloatingModeAnimator.cancel();
+        }
+        updatePositionFromX = -1f;
+        updatePositionFromY = -1f;
+        setScaleX(1f);
+        setScaleY(1f);
+      }
+      if (floatingMode != show || measuredAsFloatingMode != show) {
         floatingMode = show;
         setedFloatingMode = show;
         toFloatingModeProgress = floatingMode ? 1f : 0f;
@@ -479,7 +501,7 @@ public class VoIPFloatingLayout extends FrameLayout {
 
   public void setRelativePosition(float x, float y) {
     ViewParent parent = getParent();
-    if (!floatingMode || parent == null || ((View) parent).getMeasuredWidth() == 0 || getMeasuredWidth() == 0 || getMeasuredHeight() == 0) {
+    if (!floatingMode || !measuredAsFloatingMode || parent == null || ((View) parent).getMeasuredWidth() == 0 || getMeasuredWidth() == 0 || getMeasuredHeight() == 0) {
       relativePositionToSetX = x;
       relativePositionToSetY = y;
     } else {
