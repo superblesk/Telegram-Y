@@ -1172,14 +1172,13 @@ public class SettingsController extends ViewController<Void> implements
   @IntDef({
     SourceCodeType.TELEGRAM_X,
     SourceCodeType.TDLIB,
-    SourceCodeType.TGCALLS,
     SourceCodeType.WEBRTC,
     SourceCodeType.FFMPEG,
     SourceCodeType.WEBP,
     SourceCodeType.OPENSSL
   })
   private @interface SourceCodeType {
-    int TELEGRAM_X = 0, TDLIB = 1, TGCALLS = 2, WEBRTC = 3, FFMPEG = 4, WEBP = 5, OPENSSL = 6;
+    int TELEGRAM_X = 0, TDLIB = 1, WEBRTC = 3, FFMPEG = 4, WEBP = 5, OPENSSL = 6;
   }
 
   private void viewSourceCode (@SourceCodeType int sourceCodeType) {
@@ -1195,9 +1194,6 @@ public class SettingsController extends ViewController<Void> implements
         url = AppBuildInfo.tdlibCommitUrl(tdlibCommitHash);
         break;
       }
-      case SourceCodeType.TGCALLS:
-        url = BuildConfig.TGCALLS_COMMIT_URL;
-        break;
       case SourceCodeType.WEBRTC:
         url = BuildConfig.WEBRTC_COMMIT_URL;
         break;
@@ -1279,7 +1275,6 @@ public class SettingsController extends ViewController<Void> implements
           b.item(new OptionItem(R.id.btn_tdlib, Lang.getCharSequence(R.string.format_commit, "TDLib " + Td.tdlibVersion(), Td.tdlibCommitHash()), OptionColor.NORMAL, R.drawable.baseline_tdlib_24));
         }
         b.item(new OptionItem(R.id.btn_openssl, Lang.getCharSequence(R.string.format_commit, "OpenSSL " + BuildConfig.OPENSSL_VERSION_FULL, BuildConfig.OPENSSL_COMMIT), OptionColor.NORMAL, R.drawable.baseline_lock_24));
-        b.item(new OptionItem(R.id.btn_tgcalls, Lang.getCharSequence(R.string.format_commit, "tgcalls", BuildConfig.TGCALLS_COMMIT), OptionColor.NORMAL, R.drawable.baseline_phone_in_talk_24));
         b.item(new OptionItem(R.id.btn_webrtc, Lang.getCharSequence(R.string.format_commit, "WebRTC", BuildConfig.WEBRTC_COMMIT), OptionColor.NORMAL, R.drawable.baseline_webrtc_24));
         b.item(new OptionItem(R.id.btn_ffmpeg, Lang.getCharSequence(R.string.format_commit, "FFmpeg", BuildConfig.FFMPEG_COMMIT), OptionColor.NORMAL, R.drawable.baseline_ffmpeg_24));
         if (BuildConfig.WEBP_ENABLED && N.hasBuiltInWebpSupport()) {
@@ -1302,8 +1297,6 @@ public class SettingsController extends ViewController<Void> implements
             viewSourceCode(SourceCodeType.FFMPEG);
           } else if (id == R.id.btn_webp) {
             viewSourceCode(SourceCodeType.WEBP);
-          } else if (id == R.id.btn_tgcalls) {
-            viewSourceCode(SourceCodeType.TGCALLS);
           } else if (id >= 0 && id < appBuildInfo.getPullRequests().size()) {
             PullRequest pullRequest = appBuildInfo.getPullRequests().get(id);
             tdlib.ui().openUrl(this, pullRequest.getCommitUrl(), new TdlibUi.UrlOpenParameters().disableInstantView());

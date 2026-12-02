@@ -63,7 +63,6 @@ import io.github.pytgcalls.FramesCallback;
 import io.github.pytgcalls.RemoteSourceChangeCallback;
 import org.pytgcalls.ntgcallsx.CallInterface;
 import org.pytgcalls.ntgcallsx.NTgCallsInterface;
-import org.pytgcalls.ntgcallsx.TgCallsInterface;
 import org.pytgcalls.ntgcallsx.VoIPFloatingLayout;
 import org.thunderdog.challegram.BuildConfig;
 import org.thunderdog.challegram.BaseActivity;
@@ -2003,22 +2002,7 @@ public class TGCallService extends Service implements
     };
     try {
       if (tgcalls == null) {
-        if (BuildConfig.USE_NTGCALLS) {
-          tgcalls = new NTgCallsInterface(tdlib, call, state, stateListener, forceTcp);
-        } else {
-          tgcalls = new TgCallsInterface(
-            tdlib,
-            call,
-            state,
-            stateListener,
-            forceTcp,
-            callProxy,
-            lastNetworkType,
-            audioGainControlEnabled,
-            echoCancellationStrength,
-            isMicDisabled
-          );
-        }
+        tgcalls = new NTgCallsInterface(tdlib, call, state, stateListener, forceTcp);
         this.callListener = new PrivateCallListener() {
           @Override
           public void onNewCallSignalingDataArrived (int callId, byte[] data) {

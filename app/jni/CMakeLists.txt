@@ -26,16 +26,6 @@ set(THIRDPARTY_DIR "${PROJECT_SOURCE_DIR}/third_party")
 set(TDLIB_DIR "${TGX_ROOT_DIR}/tdlib")
 set(UTILS_DIR "${THIRDPARTY_DIR}/jni-utils")
 
-# Gradle always passes ENABLE_TGVOIP explicitly so that switching app.ntgcalls
-# doesn't leave a stale value in the CMake cache.
-if(NOT DEFINED ENABLE_TGVOIP)
-  if(ANDROID_MIN_SDK_VERSION GREATER_EQUAL 21)
-    set(ENABLE_TGVOIP yes)
-  else()
-    set(ENABLE_TGVOIP no)
-  endif()
-endif()
-
 # Using webp only if building for 32-bit platform
 #if (${ANDROID_ABI} STREQUAL "armeabi-v7a" OR ${ANDROID_ABI} STREQUAL "x86")
 #  set(USE_WEBP yes)
@@ -195,13 +185,6 @@ foreach(FFMPEG_LIB IN LISTS FFMPEG_LIBS)
     message(WARNING "Missing dependency: ${FFMPEG_LIB}. Run :app:buildFfmpeg or Refresh Linked C++ Projects.")
   endif()
 endforeach()
-
-# tgcalls
-if (${ENABLE_TGVOIP})
-  add_subdirectory(
-    "${PROJECT_SOURCE_DIR}/tgvoip"
-  )
-endif()
 
 # == Target ==
 

@@ -436,7 +436,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
           videoCallButton = header.addButton(realMenu, R.id.menu_btn_video_call, R.drawable.baseline_videocam_24, buttonColorId, this, Screen.dp(48f));
           callButton = header.addButton(realMenu, R.id.menu_btn_call, R.drawable.baseline_phone_24, buttonColorId, this, Screen.dp(48f));
         }
-        videoCallButton.setVisibility(BuildConfig.USE_NTGCALLS ? View.VISIBLE : View.GONE);
+        videoCallButton.setVisibility(BuildConfig.CALLS_AVAILABLE ? View.VISIBLE : View.GONE);
         videoCallButton.setAlpha(userFull != null && (userFull.canBeCalled || userFull.hasPrivateCalls) ? 1f : 0f);
         callButton.setAlpha(userFull != null && (userFull.canBeCalled || userFull.hasPrivateCalls) ? 1f : 0f);
       }
