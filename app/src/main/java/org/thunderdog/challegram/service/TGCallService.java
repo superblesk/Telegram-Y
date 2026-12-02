@@ -59,8 +59,12 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 
 import org.drinkless.tdlib.TdApi;
+import io.github.pytgcalls.AndroidUtils;
 import io.github.pytgcalls.FramesCallback;
+import io.github.pytgcalls.RemoteSource;
 import io.github.pytgcalls.RemoteSourceChangeCallback;
+import io.github.pytgcalls.media.StreamDevice;
+import io.github.pytgcalls.media.StreamStatus;
 import org.pytgcalls.ntgcallsx.CallInterface;
 import org.pytgcalls.ntgcallsx.NTgCallsInterface;
 import org.pytgcalls.ntgcallsx.VoIPFloatingLayout;
@@ -93,7 +97,6 @@ import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.util.SoundPoolMap;
 import org.thunderdog.challegram.voip.ConnectionStateListener;
 import org.thunderdog.challegram.voip.NetworkStats;
-import org.thunderdog.challegram.voip.Socks5Proxy;
 import org.thunderdog.challegram.voip.VoIP;
 import org.thunderdog.challegram.voip.VoIPInstance;
 import org.thunderdog.challegram.voip.annotation.CallNetworkType;
@@ -247,22 +250,102 @@ public class TGCallService extends Service implements
 
   private boolean isProximityNear, isHeadsetPlugged;
 
-  public void setFrameCallback(FramesCallback callback) {
+  private @Nullable FramesCallback uiFrameCallback;
+  private @Nullable RemoteSourceChangeCallback uiRemoteSourceCallback;
+  private StreamStatus remoteCameraStatus = StreamStatus.IDLING;
+  private StreamStatus remoteScreenStatus = StreamStatus.IDLING;
+
+  public void setFrameCallback (@Nullable FramesCallback callback) {
+    uiFrameCallback = callback;
     if (tgcalls != null) {
-      tgcalls.setFrameCallback(callback);
+      if (callback != null) {
+        tgcalls.setFrameCallback(callback);
+      } else {
+        tgcalls.clearFrameCallback();
+      }
     }
   }
 
-  public void setRemoteSourceChangeCallback(RemoteSourceChangeCallback callback) {
+  public void setRemoteSourceChangeCallback (@Nullable RemoteSourceChangeCallback callback) {
+    uiRemoteSourceCallback = callback;
+  }
+
+  public void clearUiVideoCallbacks () {
+    uiFrameCallback = null;
+    uiRemoteSourceCallback = null;
     if (tgcalls != null) {
-      tgcalls.setRemoteSourceChangeCallback(callback);
+      tgcalls.clearFrameCallback();
     }
   }
 
-  public void clearVideoCallbacks () {
-    if (tgcalls != null) {
-      tgcalls.clearVideoCallbacks();
+  public boolean isReconnecting () {
+    return tgcalls != null && tgcalls.isReconnecting();
+  }
+
+  private void handleRemoteSourceChanged (long chatId, RemoteSource remoteSource) {
+    if (remoteSource == null || (remoteSource.device != StreamDevice.CAMERA && remoteSource.device != StreamDevice.SCREEN)) {
+      return;
     }
+    AndroidUtils.runOnUIThread(() -> {
+      if (isDestroyed || call == null || tdlib == null) {
+        return;
+      }
+      if (remoteSource.device == StreamDevice.CAMERA) {
+        remoteCameraStatus = remoteSource.state;
+      } else if (remoteSource.device == StreamDevice.SCREEN) {
+        remoteScreenStatus = remoteSource.state;
+      }
+      boolean hasRemoteVideo = remoteCameraStatus != StreamStatus.IDLING || remoteScreenStatus != StreamStatus.IDLING;
+      boolean isPaused = hasRemoteVideo && remoteCameraStatus != StreamStatus.ACTIVE && remoteScreenStatus != StreamStatus.ACTIVE;
+
+      CallSettings settings = tdlib.cache().getCallSettings(call.id);
+      if (settings == null) {
+        settings = new CallSettings(tdlib, call.id);
+      }
+      if (hasRemoteVideo) {
+        if (settings.getRemoteCameraState() == VoIPFloatingLayout.STATE_GONE) {
+          settings.setRemoteCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
+          if (settings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
+            settings.setLocalCameraState(VoIPFloatingLayout.STATE_FLOATING);
+          }
+        }
+        settings.setRemoteVideoPaused(isPaused);
+      } else if (settings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE) {
+        settings.setRemoteCameraState(VoIPFloatingLayout.STATE_GONE);
+        if (settings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
+          settings.setLocalCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
+        }
+      }
+      RemoteSourceChangeCallback uiCallback = uiRemoteSourceCallback;
+      if (uiCallback != null) {
+        uiCallback.onRemoteSourceChange(chatId, remoteSource);
+      }
+    });
+  }
+
+  private void handleLocalStreamEnded (StreamDevice device) {
+    if (device != StreamDevice.SCREEN) {
+      return;
+    }
+    AndroidUtils.runOnUIThread(() -> {
+      if (isDestroyed || call == null || tdlib == null || !lastScreenSharing) {
+        return;
+      }
+      lastScreenSharing = false;
+      if (ongoingCallNotification != null) {
+        startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+      }
+      if (tgcalls != null) {
+        tgcalls.setScreenShareEnabled(false);
+      }
+      CallSettings settings = tdlib.cache().getCallSettings(call.id);
+      if (settings != null && settings.isScreenSharing()) {
+        settings.setScreenSharing(false);
+        if (!settings.isCameraSharing()) {
+          settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+        }
+      }
+    });
   }
 
   private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -786,11 +869,33 @@ public class TGCallService extends Service implements
         tgcalls.setCameraEnabled(lastCameraStatus, lastCameraFrontFacing);
       }
       if (lastScreenSharing != settings.isScreenSharing()) {
-        lastScreenSharing = settings.isScreenSharing();
-        U.stopForeground(this, true, TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION);
-        ongoingCallNotification = null;
-        showNotification();
-        tgcalls.setScreenShareEnabled(lastScreenSharing);
+        boolean enablingScreenShare = settings.isScreenSharing();
+        lastScreenSharing = enablingScreenShare;
+        boolean fgsUpdated;
+        if (ongoingCallNotification != null) {
+          fgsUpdated = updateForegroundServiceForMedia(
+            TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION,
+            ongoingCallNotification,
+            true
+          );
+        } else {
+          showNotification();
+          fgsUpdated = ongoingCallNotification != null;
+        }
+        if (enablingScreenShare) {
+          if (!fgsUpdated || !tgcalls.setScreenShareEnabled(true)) {
+            lastScreenSharing = false;
+            if (ongoingCallNotification != null) {
+              startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+            }
+            settings.setScreenSharing(false);
+            if (!settings.isCameraSharing()) {
+              settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+            }
+          }
+        } else {
+          tgcalls.setScreenShareEnabled(false);
+        }
       }
     }
     setAudioMode(settings != null ? settings.getSpeakerMode() : CallSettings.SPEAKER_MODE_EARPIECE);
@@ -1373,6 +1478,17 @@ public class TGCallService extends Service implements
     return true;
   }
 
+  private boolean updateForegroundServiceForMedia (int notificationId, Notification notification, boolean callAnswered) {
+    try {
+      U.startForeground(this, notificationId, notification, callAnswered, lastScreenSharing, lastCameraStatus);
+      foregroundNotificationId = notificationId;
+      return true;
+    } catch (IllegalStateException | SecurityException e) {
+      Log.e(Log.TAG_VOIP, "Unable to update foreground service type for media", e);
+      return false;
+    }
+  }
+
   private boolean startForegroundOrUpdate (int notificationId, Notification notification,
     boolean callAnswered) {
     try {
@@ -1906,13 +2022,17 @@ public class TGCallService extends Service implements
     prevStats = tmp;
     prevDuration = newDuration;
 
-    if (wifiSentDiff > 0 || wifiReceivedDiff > 0 || durationDiff > 0) {
-      tdlib.send(new TdApi.AddNetworkStatistics(new TdApi.NetworkStatisticsEntryCall(new TdApi.NetworkTypeWiFi(), wifiSentDiff, wifiReceivedDiff, durationDiff)), tdlib.typedOkHandler());
+    boolean isWifiOrEthernet = lastNetworkType == CallNetworkType.WIFI || lastNetworkType == CallNetworkType.ETHERNET;
+    double wifiDurationDiff = (wifiSentDiff > 0 || wifiReceivedDiff > 0 || (mobileSentDiff == 0 && mobileReceivedDiff == 0 && isWifiOrEthernet)) ? durationDiff : 0;
+    double mobileDurationDiff = (mobileSentDiff > 0 || mobileReceivedDiff > 0 || (wifiSentDiff == 0 && wifiReceivedDiff == 0 && !isWifiOrEthernet)) ? durationDiff : 0;
+
+    if (wifiSentDiff > 0 || wifiReceivedDiff > 0 || wifiDurationDiff > 0) {
+      tdlib.send(new TdApi.AddNetworkStatistics(new TdApi.NetworkStatisticsEntryCall(new TdApi.NetworkTypeWiFi(), wifiSentDiff, wifiReceivedDiff, wifiDurationDiff)), tdlib.typedOkHandler());
     }
 
-    if (mobileSentDiff > 0 || mobileReceivedDiff > 0 || durationDiff > 0) {
+    if (mobileSentDiff > 0 || mobileReceivedDiff > 0 || mobileDurationDiff > 0) {
       TdApi.NetworkType type = lastNetInfo != null && lastNetInfo.isRoaming() ? new TdApi.NetworkTypeMobileRoaming() : new TdApi.NetworkTypeMobile();
-      tdlib.send(new TdApi.AddNetworkStatistics(new TdApi.NetworkStatisticsEntryCall(type, mobileSentDiff, mobileReceivedDiff, durationDiff)), tdlib.typedOkHandler());
+      tdlib.send(new TdApi.AddNetworkStatistics(new TdApi.NetworkStatisticsEntryCall(type, mobileSentDiff, mobileReceivedDiff, mobileDurationDiff)), tdlib.typedOkHandler());
     }
   }
 
@@ -1936,6 +2056,10 @@ public class TGCallService extends Service implements
     lastCameraStatus = false;
     lastCameraFrontFacing = true;
     lastScreenSharing = false;
+    remoteCameraStatus = StreamStatus.IDLING;
+    remoteScreenStatus = StreamStatus.IDLING;
+    uiFrameCallback = null;
+    uiRemoteSourceCallback = null;
     if (callListener != null && tdlib != null && call != null) {
       tdlib.listeners().unsubscribeFromCallUpdates(call.id, callListener);
       callListener = null;
@@ -1964,15 +2088,6 @@ public class TGCallService extends Service implements
 
     updateOutputGainControlState();
     updateNetworkType(false);
-    Socks5Proxy callProxy = null;
-    int proxyId = Settings.instance().getEffectiveCallsProxyId();
-    if (proxyId != Settings.PROXY_ID_NONE) {
-      Settings.Proxy proxy = Settings.instance().getProxyConfig(proxyId);
-      if (proxy != null && proxy.proxy != null && proxy.canUseForCalls()) {
-        callProxy = new Socks5Proxy(proxy.proxy);
-      }
-    }
-    boolean isMicDisabled = postponedCallSettings != null && postponedCallSettings.isMicMuted();
     boolean forceTcp = Settings.instance().forceTcpInCalls();
 
     Tdlib tdlib = this.tdlib;
@@ -1982,7 +2097,7 @@ public class TGCallService extends Service implements
     ConnectionStateListener stateListener = new ConnectionStateListener() {
       @Override
       public void onConnectionStateChanged (VoIPInstance context, @CallState int newState) {
-        if (newState == CallState.ESTABLISHED) {
+        if (newState == CallState.ESTABLISHED || newState == CallState.RECONNECTING) {
           tdlib.dispatchCallStateChanged(call.id, newState);
         } else if (newState == CallState.FAILED) {
           long connectionId = context != null ? context.getConnectionId() : 0;
@@ -2003,6 +2118,11 @@ public class TGCallService extends Service implements
     try {
       if (tgcalls == null) {
         tgcalls = new NTgCallsInterface(tdlib, call, state, stateListener, forceTcp);
+        tgcalls.setRemoteSourceChangeCallback(this::handleRemoteSourceChanged);
+        tgcalls.setStreamEndCallback((chatId, streamType, device) -> handleLocalStreamEnded(device));
+        if (uiFrameCallback != null) {
+          tgcalls.setFrameCallback(uiFrameCallback);
+        }
         this.callListener = new PrivateCallListener() {
           @Override
           public void onNewCallSignalingDataArrived (int callId, byte[] data) {
@@ -2015,6 +2135,9 @@ public class TGCallService extends Service implements
           // MediaProjection consent cannot survive a service restart.
           if (cachedSettings.isScreenSharing()) {
             cachedSettings.setScreenSharing(false);
+            if (!cachedSettings.isCameraSharing()) {
+              cachedSettings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+            }
           }
           onCallSettingsChanged(call.id, cachedSettings);
         }

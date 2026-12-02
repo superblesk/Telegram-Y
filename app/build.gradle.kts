@@ -555,13 +555,11 @@ android {
     buildConfigString("OPENSSL_COMMIT", openSslGit.commitHashShort)
     buildConfigString("OPENSSL_COMMIT_URL", openSslGit.commitUrl)
 
-    // WebRTC version
+    // NTgCalls version
 
-    val webrtcGit = providers.of(GitInformationSource::class) {
-      parameters.module = layout.projectDirectory.dir("jni/tgvoip/third_party/webrtc")
-    }.get()
-    buildConfigString("WEBRTC_COMMIT", webrtcGit.commitHashShort)
-    buildConfigString("WEBRTC_COMMIT_URL", webrtcGit.commitUrl)
+    val ntgCallsVersion = libs.versions.pytgcalls.ntgcalls.get()
+    buildConfigString("NTGCALLS_VERSION", ntgCallsVersion)
+    buildConfigString("NTGCALLS_URL", "https://github.com/pytgcalls/ntgcalls/releases/tag/v${ntgCallsVersion}")
 
     // FFmpeg version
 
@@ -858,6 +856,9 @@ android {
         )
       }
 
+      if (sdkVariant.isLegacy) {
+        variant.packaging.jniLibs.excludes.add("**/libntgcalls.so")
+      }
       if (useLegacyPackaging) {
         variant.packaging.dex.useLegacyPackaging = true
         variant.packaging.jniLibs.useLegacyPackaging = true

@@ -65,7 +65,7 @@ public final class CallCameraPreview {
         Log.e(Log.TAG_VOIP, "Unable to open camera preview", t);
         return;
       }
-      if (currentGeneration != generation) {
+      if (currentGeneration != generation || !(context instanceof LifecycleOwner)) {
         return;
       }
       try {

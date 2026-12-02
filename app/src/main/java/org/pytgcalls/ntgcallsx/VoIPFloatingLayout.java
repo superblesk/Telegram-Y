@@ -412,8 +412,10 @@ public class VoIPFloatingLayout extends FrameLayout {
       if (parent == null) {
         return;
       }
-      savedRelativePositionX = (getTranslationX() - leftPadding) / (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - getMeasuredWidth());
-      savedRelativePositionY = (getTranslationY() - topPadding) / (((View) parent).getMeasuredHeight() - bottomPadding - topPadding - getMeasuredHeight());
+      float availW = ((View) parent).getMeasuredWidth() - leftPadding - rightPadding - getMeasuredWidth();
+      float availH = ((View) parent).getMeasuredHeight() - bottomPadding - topPadding - getMeasuredHeight();
+      savedRelativePositionX = availW > 0 ? (getTranslationX() - leftPadding) / availW : 0f;
+      savedRelativePositionY = availH > 0 ? (getTranslationY() - topPadding) / availH : 0f;
       savedRelativePositionX = Math.max(0, Math.min(1, savedRelativePositionX));
       savedRelativePositionY = Math.max(0, Math.min(1, savedRelativePositionY));
     } else {
@@ -424,7 +426,7 @@ public class VoIPFloatingLayout extends FrameLayout {
 
   public void setRelativePosition(float x, float y) {
     ViewParent parent = getParent();
-    if (!floatingMode || parent == null || ((View) parent).getMeasuredWidth() > 0 || getMeasuredWidth() == 0 || getMeasuredHeight() == 0) {
+    if (!floatingMode || parent == null || ((View) parent).getMeasuredWidth() == 0 || getMeasuredWidth() == 0 || getMeasuredHeight() == 0) {
       relativePositionToSetX = x;
       relativePositionToSetY = y;
     } else {
@@ -439,8 +441,10 @@ public class VoIPFloatingLayout extends FrameLayout {
     }
     updatePadding();
 
-    float xRelative = (fromLayout.getTranslationX() - leftPadding) / (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - fromLayout.getMeasuredWidth());
-    float yRelative = (fromLayout.getTranslationY() - topPadding) / (((View) parent).getMeasuredHeight() - bottomPadding - topPadding - fromLayout.getMeasuredHeight());
+    float availW = ((View) parent).getMeasuredWidth() - leftPadding - rightPadding - fromLayout.getMeasuredWidth();
+    float availH = ((View) parent).getMeasuredHeight() - bottomPadding - topPadding - fromLayout.getMeasuredHeight();
+    float xRelative = availW > 0 ? (fromLayout.getTranslationX() - leftPadding) / availW : 0f;
+    float yRelative = availH > 0 ? (fromLayout.getTranslationY() - topPadding) / availH : 0f;
 
     xRelative = Math.min(1f, Math.max(0, xRelative));
     yRelative = Math.min(1f, Math.max(0, yRelative));

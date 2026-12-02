@@ -36,6 +36,7 @@ public class CallSettings {
   private boolean screenSharing;
   private boolean cameraSharing;
   private boolean cameraFrontFacing = true;
+  private boolean remoteVideoPaused;
   private int speakerMode;
   private int localCameraState = VoIPFloatingLayout.STATE_GONE, remoteCameraState = VoIPFloatingLayout.STATE_GONE;
 
@@ -45,7 +46,9 @@ public class CallSettings {
   }
 
   public boolean isEmpty () {
-    return !micMuted && speakerMode == 0;
+    return !micMuted && speakerMode == 0 && !cameraSharing && !screenSharing &&
+      localCameraState == VoIPFloatingLayout.STATE_GONE &&
+      remoteCameraState == VoIPFloatingLayout.STATE_GONE;
   }
 
   public void setMicMuted (boolean isMuted) {
@@ -111,8 +114,22 @@ public class CallSettings {
   public void setRemoteCameraState (int state) {
     if (remoteCameraState != state) {
       remoteCameraState = state;
+      if (state == VoIPFloatingLayout.STATE_GONE) {
+        remoteVideoPaused = false;
+      }
       tdlib.cache().onUpdateCallSettings(callId, this);
     }
+  }
+
+  public void setRemoteVideoPaused (boolean paused) {
+    if (remoteVideoPaused != paused) {
+      remoteVideoPaused = paused;
+      tdlib.cache().onUpdateCallSettings(callId, this);
+    }
+  }
+
+  public boolean isRemoteVideoPaused () {
+    return remoteVideoPaused;
   }
 
   public int getAvailableLocalCameraState () {

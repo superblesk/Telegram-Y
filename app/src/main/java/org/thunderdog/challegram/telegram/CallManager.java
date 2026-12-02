@@ -813,10 +813,16 @@ debugCall id:long debug:string = Ok;
         if (isVideo) {
           // Enable the camera from the very first frame: the service and the call screen
           // both initialize their video state from cached call settings.
-          CallSettings settings = new CallSettings(context.tdlib(), callId.id);
-          settings.setCameraFrontFacing(cameraFrontFacing);
-          settings.setCameraSharing(true);
-          settings.setLocalCameraState(settings.getAvailableLocalCameraState());
+          final int createdCallId = callId.id;
+          UI.post(() -> {
+            CallSettings settings = context.tdlib().cache().getCallSettings(createdCallId);
+            if (settings == null) {
+              settings = new CallSettings(context.tdlib(), createdCallId);
+            }
+            settings.setCameraFrontFacing(cameraFrontFacing);
+            settings.setCameraSharing(true);
+            settings.setLocalCameraState(settings.getAvailableLocalCameraState());
+          });
         }
       }
     });
@@ -852,6 +858,10 @@ debugCall id:long debug:string = Ok;
   }
 
   public void acceptCall (Context context, Tdlib tdlib, final int callId) {
+    if (!BuildConfig.CALLS_AVAILABLE) {
+      showAlert(AlertType.ANDROID_VERSION_UNSUPPORTED);
+      return;
+    }
     if (checkConnection(context, tdlib)) {
       if (!checkRecordPermissions(context, tdlib, tdlib.cache().getCall(callId))) {
         return;

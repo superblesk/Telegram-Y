@@ -673,7 +673,7 @@ public class TdlibCache implements LiveLocationManager.OutputDelegate, CleanupSt
 
   @UiThread
   void onCallStateChanged (final int callId, final @CallState int newState) {
-    if (newState == CallState.ESTABLISHED) {
+    if (newState == CallState.ESTABLISHED || newState == CallState.RECONNECTING) {
       notifyCallListeners(callsGlobalListeners.iterator(), callId, newState, false);
       notifyCallListeners(callListeners.iterator(callId), callId, newState, false);
     }

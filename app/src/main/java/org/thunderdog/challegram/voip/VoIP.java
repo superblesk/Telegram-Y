@@ -332,6 +332,15 @@ public class VoIP {
   public static final int CONNECTION_MAX_LAYER = 92;
 
   public static TdApi.CallProtocol getProtocol () {
+    if (!BuildConfig.CALLS_AVAILABLE) {
+      return new TdApi.CallProtocol(
+        true,
+        true,
+        CONNECTION_MIN_LAYER,
+        CONNECTION_MAX_LAYER,
+        new String[0]
+      );
+    }
     var protocol = NTgCalls.getProtocol();
     return new TdApi.CallProtocol(
       protocol.udp_p2p,

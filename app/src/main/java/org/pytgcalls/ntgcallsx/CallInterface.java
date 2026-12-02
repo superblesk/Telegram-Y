@@ -3,6 +3,7 @@ package org.pytgcalls.ntgcallsx;
 import org.drinkless.tdlib.TdApi;
 import io.github.pytgcalls.FramesCallback;
 import io.github.pytgcalls.RemoteSourceChangeCallback;
+import io.github.pytgcalls.StreamEndCallback;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.voip.NetworkStats;
 import org.thunderdog.challegram.voip.annotation.CallNetworkType;
@@ -14,7 +15,13 @@ public interface CallInterface {
 
   void setRemoteSourceChangeCallback(RemoteSourceChangeCallback callback);
 
+  void setStreamEndCallback(StreamEndCallback callback);
+
+  void clearFrameCallback();
+
   void clearVideoCallbacks();
+
+  boolean isReconnecting();
 
   long getCallDuration();
 
@@ -28,7 +35,7 @@ public interface CallInterface {
 
   void setCameraEnabled(boolean enabled, boolean front);
 
-  void setScreenShareEnabled(boolean enabled);
+  boolean setScreenShareEnabled(boolean enabled);
 
   long getConnectionId();
 
