@@ -64,7 +64,9 @@ import io.github.pytgcalls.FramesCallback;
 import io.github.pytgcalls.RemoteSource;
 import io.github.pytgcalls.RemoteSourceChangeCallback;
 import io.github.pytgcalls.media.StreamDevice;
+import io.github.pytgcalls.media.StreamMode;
 import io.github.pytgcalls.media.StreamStatus;
+import io.github.pytgcalls.models.Frame;
 import org.pytgcalls.ntgcallsx.CallInterface;
 import org.pytgcalls.ntgcallsx.NTgCallsInterface;
 import org.pytgcalls.ntgcallsx.VoIPFloatingLayout;
@@ -254,16 +256,10 @@ public class TGCallService extends Service implements
   private @Nullable RemoteSourceChangeCallback uiRemoteSourceCallback;
   private StreamStatus remoteCameraStatus = StreamStatus.IDLING;
   private StreamStatus remoteScreenStatus = StreamStatus.IDLING;
+  private volatile boolean remoteVideoFrameReceived;
 
   public void setFrameCallback (@Nullable FramesCallback callback) {
     uiFrameCallback = callback;
-    if (tgcalls != null) {
-      if (callback != null) {
-        tgcalls.setFrameCallback(callback);
-      } else {
-        tgcalls.clearFrameCallback();
-      }
-    }
   }
 
   public void setRemoteSourceChangeCallback (@Nullable RemoteSourceChangeCallback callback) {
@@ -273,13 +269,62 @@ public class TGCallService extends Service implements
   public void clearUiVideoCallbacks () {
     uiFrameCallback = null;
     uiRemoteSourceCallback = null;
-    if (tgcalls != null) {
-      tgcalls.clearFrameCallback();
-    }
   }
 
   public boolean isReconnecting () {
     return tgcalls != null && tgcalls.isReconnecting();
+  }
+
+  private void handleFrames (long chatId, StreamMode streamMode, StreamDevice streamDevice, List<Frame> frames) {
+    if (streamMode == StreamMode.PLAYBACK &&
+      (streamDevice == StreamDevice.CAMERA || streamDevice == StreamDevice.SCREEN) &&
+      !remoteVideoFrameReceived &&
+      frames != null && !frames.isEmpty()) {
+      Frame first = frames.get(0);
+      if (first.data != null && first.frame_data != null && first.frame_data.width > 0 && first.frame_data.height > 0) {
+        remoteVideoFrameReceived = true;
+        AndroidUtils.runOnUIThread(this::syncRemoteVideoSettings);
+      }
+    }
+    FramesCallback callback = uiFrameCallback;
+    if (callback != null) {
+      callback.onFrames(chatId, streamMode, streamDevice, frames);
+    }
+  }
+
+  private void syncRemoteVideoSettings () {
+    if (isDestroyed || call == null || tdlib == null) {
+      return;
+    }
+    boolean hasAnyRemoteSource = remoteCameraStatus != StreamStatus.IDLING || remoteScreenStatus != StreamStatus.IDLING;
+    boolean hasActiveRemoteSource = remoteCameraStatus == StreamStatus.ACTIVE || remoteScreenStatus == StreamStatus.ACTIVE;
+    boolean isPaused = hasAnyRemoteSource && !hasActiveRemoteSource;
+
+    CallSettings settings = tdlib.cache().getCallSettings(call.id);
+    if (!hasAnyRemoteSource) {
+      if (settings != null && settings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE) {
+        settings.setRemoteCameraState(VoIPFloatingLayout.STATE_GONE);
+        if (settings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
+          settings.setLocalCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
+        }
+      }
+      return;
+    }
+
+    // Do not open the remote video view on PAUSED or before the first remote frame arrives:
+    // peers that turn off their camera before answering may signal PAUSED/ACTIVE without frames.
+    if (remoteVideoFrameReceived && (hasActiveRemoteSource || (settings != null && settings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE))) {
+      if (settings == null) {
+        settings = new CallSettings(tdlib, call.id);
+      }
+      if (settings.getRemoteCameraState() == VoIPFloatingLayout.STATE_GONE) {
+        settings.setRemoteCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
+        if (settings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
+          settings.setLocalCameraState(VoIPFloatingLayout.STATE_FLOATING);
+        }
+      }
+      settings.setRemoteVideoPaused(isPaused);
+    }
   }
 
   private void handleRemoteSourceChanged (long chatId, RemoteSource remoteSource) {
@@ -295,27 +340,10 @@ public class TGCallService extends Service implements
       } else if (remoteSource.device == StreamDevice.SCREEN) {
         remoteScreenStatus = remoteSource.state;
       }
-      boolean hasRemoteVideo = remoteCameraStatus != StreamStatus.IDLING || remoteScreenStatus != StreamStatus.IDLING;
-      boolean isPaused = hasRemoteVideo && remoteCameraStatus != StreamStatus.ACTIVE && remoteScreenStatus != StreamStatus.ACTIVE;
-
-      CallSettings settings = tdlib.cache().getCallSettings(call.id);
-      if (settings == null) {
-        settings = new CallSettings(tdlib, call.id);
+      if (remoteCameraStatus == StreamStatus.IDLING && remoteScreenStatus == StreamStatus.IDLING) {
+        remoteVideoFrameReceived = false;
       }
-      if (hasRemoteVideo) {
-        if (settings.getRemoteCameraState() == VoIPFloatingLayout.STATE_GONE) {
-          settings.setRemoteCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
-          if (settings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
-            settings.setLocalCameraState(VoIPFloatingLayout.STATE_FLOATING);
-          }
-        }
-        settings.setRemoteVideoPaused(isPaused);
-      } else if (settings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE) {
-        settings.setRemoteCameraState(VoIPFloatingLayout.STATE_GONE);
-        if (settings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE) {
-          settings.setLocalCameraState(VoIPFloatingLayout.STATE_FULLSCREEN);
-        }
-      }
+      syncRemoteVideoSettings();
       RemoteSourceChangeCallback uiCallback = uiRemoteSourceCallback;
       if (uiCallback != null) {
         uiCallback.onRemoteSourceChange(chatId, remoteSource);
@@ -2058,6 +2086,7 @@ public class TGCallService extends Service implements
     lastScreenSharing = false;
     remoteCameraStatus = StreamStatus.IDLING;
     remoteScreenStatus = StreamStatus.IDLING;
+    remoteVideoFrameReceived = false;
     uiFrameCallback = null;
     uiRemoteSourceCallback = null;
     if (callListener != null && tdlib != null && call != null) {
@@ -2120,9 +2149,7 @@ public class TGCallService extends Service implements
         tgcalls = new NTgCallsInterface(tdlib, call, state, stateListener, forceTcp);
         tgcalls.setRemoteSourceChangeCallback(this::handleRemoteSourceChanged);
         tgcalls.setStreamEndCallback((chatId, streamType, device) -> handleLocalStreamEnded(device));
-        if (uiFrameCallback != null) {
-          tgcalls.setFrameCallback(uiFrameCallback);
-        }
+        tgcalls.setFrameCallback(this::handleFrames);
         this.callListener = new PrivateCallListener() {
           @Override
           public void onNewCallSignalingDataArrived (int callId, byte[] data) {
