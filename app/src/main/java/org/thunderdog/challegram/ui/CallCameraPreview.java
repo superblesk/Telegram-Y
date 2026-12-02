@@ -29,6 +29,8 @@ import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LifecycleOwner;
 
 import org.thunderdog.challegram.Log;
+import org.thunderdog.challegram.config.Config;
+import org.thunderdog.challegram.unsorted.Settings;
 
 /**
  * Local camera preview shown before the call engine is ready and starts producing frames.
@@ -37,6 +39,7 @@ public final class CallCameraPreview {
   private final Context context;
   private final PreviewView view;
   private ProcessCameraProvider provider;
+  private Preview boundPreview;
   private int generation;
 
   public CallCameraPreview (@NonNull Context context) {
@@ -53,6 +56,10 @@ public final class CallCameraPreview {
   }
 
   public void start (boolean frontFacing) {
+    if (!Config.CAMERA_X_AVAILABLE || Settings.instance().getCameraType() == Settings.CAMERA_TYPE_SYSTEM) {
+      view.setVisibility(View.GONE);
+      return;
+    }
     final int currentGeneration = ++generation;
     final com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(context);
     future.addListener(() -> {
@@ -69,12 +76,16 @@ public final class CallCameraPreview {
         return;
       }
       try {
-        provider.unbindAll();
+        if (boundPreview != null) {
+          provider.unbind(boundPreview);
+          boundPreview = null;
+        }
         Preview preview = new Preview.Builder().build();
         preview.setSurfaceProvider(view.getSurfaceProvider());
         provider.bindToLifecycle((LifecycleOwner) context, new CameraSelector.Builder()
           .requireLensFacing(frontFacing ? CameraSelector.LENS_FACING_FRONT : CameraSelector.LENS_FACING_BACK)
           .build(), preview);
+        boundPreview = preview;
         view.setScaleX(frontFacing ? -1f : 1f);
       } catch (Throwable t) {
         Log.e(Log.TAG_VOIP, "Unable to start camera preview", t);
@@ -86,8 +97,11 @@ public final class CallCameraPreview {
     generation++;
     if (provider != null) {
       try {
-        provider.unbindAll();
+        if (boundPreview != null) {
+          provider.unbind(boundPreview);
+        }
       } catch (Throwable ignored) { }
+      boundPreview = null;
       provider = null;
     }
   }

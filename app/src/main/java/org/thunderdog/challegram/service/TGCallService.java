@@ -352,25 +352,48 @@ public class TGCallService extends Service implements
   }
 
   private void handleLocalStreamEnded (StreamDevice device) {
-    if (device != StreamDevice.SCREEN) {
+    if (device != StreamDevice.SCREEN && device != StreamDevice.CAMERA) {
       return;
     }
     AndroidUtils.runOnUIThread(() -> {
-      if (isDestroyed || call == null || tdlib == null || !lastScreenSharing) {
+      if (isDestroyed || call == null || tdlib == null) {
         return;
       }
-      lastScreenSharing = false;
-      if (ongoingCallNotification != null) {
-        startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
-      }
-      if (tgcalls != null) {
-        tgcalls.setScreenShareEnabled(false);
-      }
-      CallSettings settings = tdlib.cache().getCallSettings(call.id);
-      if (settings != null && settings.isScreenSharing()) {
-        settings.setScreenSharing(false);
-        if (!settings.isCameraSharing()) {
-          settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+      if (device == StreamDevice.SCREEN) {
+        if (!lastScreenSharing) {
+          return;
+        }
+        lastScreenSharing = false;
+        if (ongoingCallNotification != null) {
+          startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+        }
+        if (tgcalls != null) {
+          tgcalls.setScreenShareEnabled(false);
+        }
+        CallSettings settings = tdlib.cache().getCallSettings(call.id);
+        if (settings != null && settings.isScreenSharing()) {
+          settings.setScreenSharing(false);
+          if (!settings.isCameraSharing()) {
+            settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+          }
+        }
+      } else if (device == StreamDevice.CAMERA) {
+        if (!lastCameraStatus) {
+          return;
+        }
+        lastCameraStatus = false;
+        if (ongoingCallNotification != null) {
+          startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+        }
+        if (tgcalls != null) {
+          tgcalls.setCameraEnabled(false, lastCameraFrontFacing);
+        }
+        CallSettings settings = tdlib.cache().getCallSettings(call.id);
+        if (settings != null && settings.isCameraSharing()) {
+          settings.setCameraSharing(false);
+          if (!settings.isScreenSharing()) {
+            settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+          }
         }
       }
     });
@@ -382,12 +405,21 @@ public class TGCallService extends Service implements
       final String action = intent.getAction();
 
       if (ACTION_HEADSET_PLUG.equals(action)) {
-        isHeadsetPlugged = intent.getIntExtra("state", 0) == 1;
+        boolean plugged = intent.getIntExtra("state", 0) == 1;
+        boolean newlyPlugged = !isHeadsetPlugged && plugged;
+        isHeadsetPlugged = plugged;
         if (isHeadsetPlugged && proximityWakelock != null && proximityWakelock.isHeld()) {
           proximityWakelock.release();
         }
         isProximityNear = false;
         updateOutputGainControlState();
+        if (newlyPlugged) {
+          CallSettings settings = getCallSettings();
+          if (settings != null && !isBtHeadsetConnected) {
+            settings.setSpeakerMode(CallSettings.SPEAKER_MODE_EARPIECE);
+          }
+        }
+        notifyAudioSettingsChanged();
         return;
       }
 
@@ -564,6 +596,7 @@ public class TGCallService extends Service implements
         am.addOnCommunicationDeviceChangedListener(Executors.newSingleThreadExecutor(), (AudioManager.OnCommunicationDeviceChangedListener) communicationDeviceChangedListener);
         notifyAudioSettingsChanged();
       } else {
+        isHeadsetPlugged = isWiredHeadsetPresent(am);
         if (btAdapter != null && btAdapter.isEnabled()) {
           //noinspection MissingPermission
           int headsetState = btAdapter.getProfileConnectionState(BluetoothProfile.HEADSET);
@@ -571,8 +604,8 @@ public class TGCallService extends Service implements
           if (headsetState == BluetoothProfile.STATE_CONNECTED) {
             am.setBluetoothScoOn(true);
           }
-          notifyAudioSettingsChanged();
         }
+        notifyAudioSettingsChanged();
       }
     } catch (Throwable t) {
       Log.e(Log.TAG_VOIP, "Error initializing call", t);
@@ -763,12 +796,26 @@ public class TGCallService extends Service implements
       Filter<android.media.AudioDeviceInfo> filter = null;
       switch (mode) {
         case CallSettings.SPEAKER_MODE_EARPIECE: {
-          filter = device -> switch (device.getType()) {
-            case android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ->
-              true;
-            default ->
-              false;
-          };
+          if (isHeadsetPlugged) {
+            filter = device -> switch (device.getType()) {
+              case
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_USB_DEVICE,
+                android.media.AudioDeviceInfo.TYPE_HEARING_AID ->
+                true;
+              default ->
+                false;
+            };
+          } else {
+            filter = device -> switch (device.getType()) {
+              case android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ->
+                true;
+              default ->
+                false;
+            };
+          }
           break;
         }
 
@@ -876,6 +923,14 @@ public class TGCallService extends Service implements
   boolean lastCameraStatus;
   boolean lastCameraFrontFacing = true;
   boolean lastScreenSharing;
+  boolean lastAnyVideoActive;
+
+  private static boolean isAnyVideoActive (@Nullable CallSettings settings) {
+    return settings != null &&
+      (settings.isCameraSharing() ||
+       settings.isScreenSharing() ||
+       settings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE);
+  }
 
   @Override
   public void onCallSettingsChanged (int callId, CallSettings settings) {
@@ -894,7 +949,20 @@ public class TGCallService extends Service implements
         if (cameraStatusChanged && ongoingCallNotification != null) {
           startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
         }
-        tgcalls.setCameraEnabled(lastCameraStatus, lastCameraFrontFacing);
+        if (!tgcalls.setCameraEnabled(lastCameraStatus, lastCameraFrontFacing) && lastCameraStatus) {
+          lastCameraStatus = false;
+          if (ongoingCallNotification != null) {
+            startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+          }
+          UI.post(() -> {
+            if (!isDestroyed && call != null && call.id == callId) {
+              settings.setCameraSharing(false);
+              if (!settings.isScreenSharing()) {
+                settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+              }
+            }
+          });
+        }
       }
       if (lastScreenSharing != settings.isScreenSharing()) {
         boolean enablingScreenShare = settings.isScreenSharing();
@@ -916,13 +984,36 @@ public class TGCallService extends Service implements
             if (ongoingCallNotification != null) {
               startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
             }
-            settings.setScreenSharing(false);
-            if (!settings.isCameraSharing()) {
-              settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
-            }
+            UI.post(() -> {
+              if (!isDestroyed && call != null && call.id == callId) {
+                settings.setScreenSharing(false);
+                if (!settings.isCameraSharing()) {
+                  settings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+                }
+              }
+            });
           }
         } else {
           tgcalls.setScreenShareEnabled(false);
+        }
+      }
+    }
+    boolean anyVideoActive = isAnyVideoActive(settings);
+    if (settings != null && anyVideoActive != lastAnyVideoActive) {
+      lastAnyVideoActive = anyVideoActive;
+      if (!isAnyHeadsetConnected()) {
+        int targetMode = anyVideoActive
+          ? CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT
+          : CallSettings.SPEAKER_MODE_EARPIECE;
+        if (settings.getSpeakerMode() != targetMode) {
+          setAudioMode(targetMode);
+          UI.post(() -> {
+            if (!isDestroyed && call != null && call.id == callId && !isAnyHeadsetConnected() &&
+              isAnyVideoActive(settings) == anyVideoActive && settings.getSpeakerMode() != targetMode) {
+              settings.setSpeakerMode(targetMode);
+            }
+          });
+          return;
         }
       }
     }
@@ -1842,6 +1933,82 @@ public class TGCallService extends Service implements
     return isBtHeadsetConnected;
   }
 
+  public boolean isWiredHeadsetConnected () {
+    return isHeadsetPlugged;
+  }
+
+  public boolean isAnyHeadsetConnected () {
+    return isBtHeadsetConnected || isHeadsetPlugged;
+  }
+
+  private static boolean isBluetoothDeviceType (int type) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      if (type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) {
+        return true;
+      }
+    }
+    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+      (type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+       type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
+  }
+
+  private static boolean isWiredHeadsetDeviceType (int type) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      if (type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) {
+        return true;
+      }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      if (type == android.media.AudioDeviceInfo.TYPE_HEARING_AID) {
+        return true;
+      }
+    }
+    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+      (type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+       type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+       type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE);
+  }
+
+  @SuppressWarnings("deprecation")
+  private static boolean isWiredHeadsetPresent (AudioManager am) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      for (android.media.AudioDeviceInfo device : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+        if (isWiredHeadsetDeviceType(device.getType())) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return am.isWiredHeadsetOn();
+  }
+
+  @SuppressWarnings("deprecation")
+  public static boolean hasAnyHeadsetConnected (Context context) {
+    AudioManager am = (AudioManager) context.getSystemService(AUDIO_SERVICE);
+    if (am == null) {
+      return false;
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      for (android.media.AudioDeviceInfo device : am.getAvailableCommunicationDevices()) {
+        int type = device.getType();
+        if (isBluetoothDeviceType(type) || isWiredHeadsetDeviceType(type)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      for (android.media.AudioDeviceInfo device : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+        int type = device.getType();
+        if (isBluetoothDeviceType(type) || isWiredHeadsetDeviceType(type)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return am.isWiredHeadsetOn() || am.isBluetoothScoOn() || am.isBluetoothA2dpOn();
+  }
+
   private Boolean mHasEarpiece = null;
 
   public boolean hasEarpiece () {
@@ -1884,20 +2051,30 @@ public class TGCallService extends Service implements
   }
 
   private boolean isBtHeadsetConnected;
+  private boolean initializedAudioPriority;
 
   private void updateBluetoothHeadsetState (boolean isConnected) {
     if (this.isBtHeadsetConnected != isConnected) {
       this.isBtHeadsetConnected = isConnected;
       AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-
-      } else {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         if (isConnected) {
           Log.d(Log.TAG_VOIP, "AudioManager.startBluetoothSco()");
           am.startBluetoothSco();
         } else {
           Log.d(Log.TAG_VOIP, "AudioManager.stopBluetoothSco()");
           am.stopBluetoothSco();
+        }
+      }
+      CallSettings settings = getCallSettings();
+      if (settings != null) {
+        if (isConnected) {
+          settings.setSpeakerMode(CallSettings.SPEAKER_MODE_BLUETOOTH);
+        } else if (settings.getSpeakerMode() == CallSettings.SPEAKER_MODE_BLUETOOTH) {
+          int fallbackMode = (!isHeadsetPlugged && isAnyVideoActive(settings))
+            ? CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT
+            : CallSettings.SPEAKER_MODE_EARPIECE;
+          settings.setSpeakerMode(fallbackMode);
         }
       }
       notifyAudioSettingsChanged();
@@ -1920,52 +2097,65 @@ public class TGCallService extends Service implements
 
     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
     int mode;
+    boolean prevBt = isBtHeadsetConnected;
+    boolean prevWired = isHeadsetPlugged;
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       List<android.media.AudioDeviceInfo> audioDevices = am.getAvailableCommunicationDevices();
       isBtHeadsetConnected = false;
+      isHeadsetPlugged = false;
       for (android.media.AudioDeviceInfo audioDevice : audioDevices) {
-        switch (audioDevice.getType()) {
-          case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
-          case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
-          case android.media.AudioDeviceInfo.TYPE_BLE_HEADSET:
-            isBtHeadsetConnected = true;
-            break;
+        int type = audioDevice.getType();
+        if (isBluetoothDeviceType(type)) {
+          isBtHeadsetConnected = true;
+        } else if (isWiredHeadsetDeviceType(type)) {
+          isHeadsetPlugged = true;
         }
       }
       android.media.AudioDeviceInfo deviceInfo = am.getCommunicationDevice();
       mode = CallSettings.SPEAKER_MODE_EARPIECE;
       if (deviceInfo != null) {
-        switch (deviceInfo.getType()) {
-          case android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER:
-          case android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
-          case android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE: {
-            mode = CallSettings.SPEAKER_MODE_SPEAKER;
-            isHeadsetPlugged = false;
-            break;
-          }
-          case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
-          case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
-          case android.media.AudioDeviceInfo.TYPE_BLE_HEADSET: {
-            mode = CallSettings.SPEAKER_MODE_BLUETOOTH;
-            isHeadsetPlugged = true;
-            break;
-          }
-          case android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE: {
-            mode = CallSettings.SPEAKER_MODE_EARPIECE;
-            isHeadsetPlugged = false;
-            break;
-          }
+        int activeType = deviceInfo.getType();
+        if (activeType == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+          activeType == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+          activeType == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE) {
+          mode = CallSettings.SPEAKER_MODE_SPEAKER;
+        } else if (isBluetoothDeviceType(activeType)) {
+          mode = CallSettings.SPEAKER_MODE_BLUETOOTH;
+        } else if (isWiredHeadsetDeviceType(activeType) ||
+          activeType == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+          mode = CallSettings.SPEAKER_MODE_EARPIECE;
         }
       }
     } else {
       mode = isBluetoothHeadsetConnected() && am.isBluetoothScoOn() ? CallSettings.SPEAKER_MODE_BLUETOOTH : am.isSpeakerphoneOn() ? CallSettings.SPEAKER_MODE_SPEAKER : CallSettings.SPEAKER_MODE_EARPIECE;
     }
-    if (this.lastAudioMode != mode) {
-      CallSettings settings = getCallSettings();
-      if (settings != null) {
+
+    boolean newlyConnectedBt = !prevBt && isBtHeadsetConnected;
+    boolean newlyConnectedWired = !prevWired && isHeadsetPlugged;
+    boolean shouldPrioritizeHeadset = (!initializedAudioPriority && isAnyHeadsetConnected()) ||
+      newlyConnectedBt || newlyConnectedWired;
+    initializedAudioPriority = true;
+
+    CallSettings settings = getCallSettings();
+    if (shouldPrioritizeHeadset) {
+      mode = isBtHeadsetConnected ? CallSettings.SPEAKER_MODE_BLUETOOTH : CallSettings.SPEAKER_MODE_EARPIECE;
+    } else if (prevBt && !isBtHeadsetConnected && settings != null &&
+      settings.getSpeakerMode() == CallSettings.SPEAKER_MODE_BLUETOOTH) {
+      mode = (!isHeadsetPlugged && isAnyVideoActive(settings))
+        ? CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT
+        : CallSettings.SPEAKER_MODE_EARPIECE;
+    }
+
+    if (settings != null) {
+      if (settings.getSpeakerMode() != mode && (this.lastAudioMode != mode || shouldPrioritizeHeadset || (prevBt && !isBtHeadsetConnected))) {
         this.lastAudioMode = mode;
         settings.setSpeakerMode(mode);
+      } else if (this.lastAudioMode != mode || prevBt != isBtHeadsetConnected || prevWired != isHeadsetPlugged) {
+        this.lastAudioMode = mode;
+        if (call != null && tdlib != null) {
+          tdlib.cache().onUpdateCallSettings(call.id, settings);
+        }
       }
     }
   }
@@ -2084,6 +2274,8 @@ public class TGCallService extends Service implements
     lastCameraStatus = false;
     lastCameraFrontFacing = true;
     lastScreenSharing = false;
+    lastAnyVideoActive = false;
+    initializedAudioPriority = false;
     remoteCameraStatus = StreamStatus.IDLING;
     remoteScreenStatus = StreamStatus.IDLING;
     remoteVideoFrameReceived = false;
@@ -2161,12 +2353,18 @@ public class TGCallService extends Service implements
         if (cachedSettings != null) {
           // MediaProjection consent cannot survive a service restart.
           if (cachedSettings.isScreenSharing()) {
-            cachedSettings.setScreenSharing(false);
-            if (!cachedSettings.isCameraSharing()) {
-              cachedSettings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
-            }
+            final int currentCallId = call.id;
+            UI.post(() -> {
+              if (!isDestroyed && call != null && call.id == currentCallId) {
+                cachedSettings.setScreenSharing(false);
+                if (!cachedSettings.isCameraSharing()) {
+                  cachedSettings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+                }
+              }
+            });
+          } else {
+            onCallSettingsChanged(call.id, cachedSettings);
           }
-          onCallSettingsChanged(call.id, cachedSettings);
         }
       }
     } catch (Throwable e) {

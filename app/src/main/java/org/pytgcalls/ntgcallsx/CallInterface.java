@@ -33,7 +33,7 @@ public interface CallInterface {
 
   void setMicDisabled(boolean disabled);
 
-  void setCameraEnabled(boolean enabled, boolean front);
+  boolean setCameraEnabled(boolean enabled, boolean front);
 
   boolean setScreenShareEnabled(boolean enabled);
 

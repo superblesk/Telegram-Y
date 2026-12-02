@@ -91,6 +91,7 @@ import org.thunderdog.challegram.util.EmojiStatusHelper;
 import org.thunderdog.challegram.util.RateLimiter;
 import org.thunderdog.challegram.util.text.TextColorSetOverride;
 import org.thunderdog.challegram.util.text.TextColorSets;
+import org.thunderdog.challegram.voip.VoIP;
 import org.thunderdog.challegram.voip.annotation.CallState;
 import org.thunderdog.challegram.voip.gui.CallSettings;
 import org.thunderdog.challegram.widget.AvatarView;
@@ -136,6 +137,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
     public void setIcon (@DrawableRes int icon) {
       this.icon = Drawables.get(icon);
+      invalidate();
     }
 
     public void setNeedCross (boolean needCross) {
@@ -434,6 +436,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   @Override
   protected View onCreateView (final Context context) {
+    VoIP.initialize(context.getApplicationContext());
     final FrameLayoutFix contentView = new FrameLayoutFix(context) {
       @Override
       public boolean dispatchTouchEvent (MotionEvent event) {
@@ -834,7 +837,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     speakerButtonView = new ButtonView(context);
     speakerButtonView.setId(R.id.btn_speaker);
     speakerButtonView.setOnClickListener(this);
-    speakerButtonView.setIcon(R.drawable.baseline_volume_up_24);
+    speakerButtonView.setIcon(R.drawable.baseline_phone_in_talk_24);
     speakerButtonView.setLayoutParams(buttonParams);
 
     videoButtonView = new ButtonView(context);
@@ -883,8 +886,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
     buttonWrap.addView(otherOptionsContainer);
     buttonWrap.addView(videoButtonContainer);
     buttonWrap.addView(flipCameraButtonContainer);
-    buttonWrap.addView(speakerButtonContainer);
     buttonWrap.addView(messageButtonContainer);
+    buttonWrap.addView(speakerButtonContainer);
     buttonWrap.addView(wrapButton.apply(muteButtonView));
     Views.setPaddingBottom(buttonWrap, extraBottomInset);
     Drawable drawable = ScrimUtil.makeCubicGradientScrimDrawable(0xff000000, 2, Gravity.BOTTOM, false);
@@ -928,13 +931,15 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
     if (callSettings != null) {
       muteButtonView.setIsActive(callSettings.isMicMuted(), false);
-      speakerButtonView.setIsActive(callSettings.isSpeakerModeEnabled(), false);
+      updateSpeakerButton(false);
       if (callSettings.isCameraSharing()) {
         videoButtonContainer.setVisibility(View.VISIBLE);
         otherOptionsContainer.setVisibility(View.VISIBLE);
         messageButtonContainer.setVisibility(View.GONE);
       }
       syncVideoUiFromSettings(false);
+    } else {
+      updateSpeakerButton(false);
     }
 
     return contentView;
@@ -1139,11 +1144,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
         if (callSettings == null) {
           callSettings = new CallSettings(tdlib, call.id);
         }
-        if (callSettings.isSpeakerModeEnabled()) {
-          callSettings.setSpeakerMode(CallSettings.SPEAKER_MODE_EARPIECE);
-        } else {
-          callSettings.toggleSpeakerMode(this);
-        }
+        callSettings.toggleSpeakerMode(this);
       }
     } else if (viewId == R.id.btn_camera) {
       if (!TD.isFinished(call)) {
@@ -1231,24 +1232,6 @@ public class CallController extends ViewController<CallController.Arguments> imp
         ids.add(R.id.btn_openChat);
         titles.add(Lang.getString(R.string.VoipSendMessage));
         icons.add(R.drawable.baseline_chat_bubble_24);
-        if (callSettings.isCameraSharing()) {
-          ids.add(R.id.btn_speaker);
-          switch (callSettings.getSpeakerMode()) {
-            case CallSettings.SPEAKER_MODE_EARPIECE:
-              titles.add(Lang.getString(R.string.VoipAudioRoutingEarpiece));
-              icons.add(R.drawable.baseline_phone_in_talk_24);
-              break;
-            case CallSettings.SPEAKER_MODE_SPEAKER:
-            case CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT:
-              titles.add(Lang.getString(R.string.VoipAudioRoutingSpeaker));
-              icons.add(R.drawable.baseline_volume_up_24);
-              break;
-            case CallSettings.SPEAKER_MODE_BLUETOOTH:
-              titles.add(Lang.getString(R.string.VoipAudioRoutingBluetooth));
-              icons.add(R.drawable.baseline_bluetooth_24);
-              break;
-          }
-        }
         showOptions(null, ids.stream().mapToInt(Integer::intValue).toArray(), titles.toArray(new String[0]), null, icons.stream().mapToInt(Integer::intValue).toArray(), (itemView, id) -> {
           handleMenuClick(id);
           return true;
@@ -1378,7 +1361,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     videoButtonView.invalidate();
     videoButtonView.setIsActive(localState != VoIPFloatingLayout.STATE_GONE || isScreenSharing, animated && isFocused());
     flipCameraButtonContainer.setVisibility(isCameraSharing ? View.VISIBLE : View.GONE);
-    speakerButtonContainer.setVisibility(isCameraSharing ? View.GONE : View.VISIBLE);
+    speakerButtonContainer.setVisibility(View.VISIBLE);
     flipCameraButtonView.setIsActive(!callSettings.isCameraFrontFacing(), animated && isFocused());
     flipCameraButtonView.setIcon(!callSettings.isCameraFrontFacing() ? R.drawable.baseline_camera_rear_24 : R.drawable.baseline_camera_front_24);
     flipCameraButtonView.invalidate();
@@ -1943,10 +1926,33 @@ public class CallController extends ViewController<CallController.Arguments> imp
     }
   }
 
+  private void updateSpeakerButton (boolean animated) {
+    if (speakerButtonView == null) {
+      return;
+    }
+    int mode = callSettings != null ? callSettings.getSpeakerMode() : CallSettings.SPEAKER_MODE_EARPIECE;
+    TGCallService service = TGCallService.currentInstance();
+    boolean hasHeadset = service != null && service.isAnyHeadsetConnected();
+    @DrawableRes int iconRes;
+    boolean isActive;
+    if (mode == CallSettings.SPEAKER_MODE_BLUETOOTH && hasHeadset) {
+      iconRes = R.drawable.baseline_bluetooth_24;
+      isActive = true;
+    } else if (mode == CallSettings.SPEAKER_MODE_SPEAKER || mode == CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT) {
+      iconRes = R.drawable.baseline_volume_up_24;
+      isActive = true;
+    } else {
+      iconRes = R.drawable.baseline_phone_in_talk_24;
+      isActive = false;
+    }
+    speakerButtonView.setIcon(iconRes);
+    speakerButtonView.setIsActive(isActive, animated);
+  }
+
   private void updateCallButtons () {
     if (buttonWrap != null) {
       muteButtonView.setIsActive(callSettings != null && callSettings.isMicMuted(), isFocused());
-      speakerButtonView.setIsActive(callSettings != null && callSettings.isSpeakerModeEnabled(), isFocused());
+      updateSpeakerButton(isFocused());
       videoButtonView.setIsActive(callSettings != null && (callSettings.getLocalCameraState() != VoIPFloatingLayout.STATE_GONE || callSettings.isScreenSharing()), isFocused());
       flipCameraButtonView.setIsActive(callSettings != null && !callSettings.isCameraFrontFacing(), isFocused());
       flipCameraButtonView.setIcon(callSettings != null && !callSettings.isCameraFrontFacing() ? R.drawable.baseline_camera_rear_24 : R.drawable.baseline_camera_front_24);

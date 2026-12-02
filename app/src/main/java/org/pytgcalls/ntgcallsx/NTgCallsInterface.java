@@ -288,19 +288,19 @@ public class NTgCallsInterface implements CallInterface {
   }
 
   @Override
-  public void setCameraEnabled (boolean enabled, boolean front) {
+  public boolean setCameraEnabled (boolean enabled, boolean front) {
     synchronized (captureLock) {
       try {
         if (enabled) {
           if (ContextCompat.checkSelfPermission(AppContext.get(), Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             Log.w(Log.TAG_VOIP, "No camera permission, ignoring camera request");
-            return;
+            return false;
           }
           var cameras = NTgCalls.getMediaDevices().camera;
           String cameraId = findCameraId(cameras, front);
           if (cameraId == null) {
             Log.w(Log.TAG_VOIP, "No camera available for the call");
-            return;
+            return false;
           }
           activeCamera = new VideoDescription(
             MediaSource.DEVICE,
@@ -314,11 +314,13 @@ public class NTgCallsInterface implements CallInterface {
           activeCamera = null;
         }
         applyCaptureSourcesLocked();
+        return true;
       } catch (Throwable e) {
         Log.e(Log.TAG_VOIP, "Error setting camera", e);
         if (enabled) {
           activeCamera = null;
         }
+        return false;
       }
     }
   }
