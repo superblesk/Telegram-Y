@@ -292,7 +292,10 @@ public class NTgCallsInterface implements CallInterface {
     synchronized (captureLock) {
       try {
         if (enabled) {
-          if (ContextCompat.checkSelfPermission(AppContext.get(), Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+          if (ContextCompat.checkSelfPermission(
+            AppContext.get(),
+            Manifest.permission.CAMERA
+          ) != PackageManager.PERMISSION_GRANTED) {
             Log.w(Log.TAG_VOIP, "No camera permission, ignoring camera request");
             return false;
           }

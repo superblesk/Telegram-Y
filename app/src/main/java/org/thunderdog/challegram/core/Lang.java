@@ -339,7 +339,9 @@ public class Lang {
   private static String cachedLocaleKey;
   private static Resources cachedLocaleResources;
 
-  private static Resources getLocalizedResources (@Nullable TdApi.LanguagePackInfo languagePackInfo) {
+  private static Resources getLocalizedResources (
+    @Nullable TdApi.LanguagePackInfo languagePackInfo
+  ) {
     Resources base = UI.getResources();
     if (languagePackInfo == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR1) {
       return base;
@@ -364,7 +366,14 @@ public class Lang {
         break;
       default: {
         int dash = code.indexOf('-');
-        locale = dash > 0 ? new Locale(code.substring(0, dash), code.substring(dash + 1).toUpperCase(Locale.ROOT)) : new Locale(code);
+        if (dash > 0) {
+          locale = new Locale(
+            code.substring(0, dash),
+            code.substring(dash + 1).toUpperCase(Locale.ROOT)
+          );
+        } else {
+          locale = new Locale(code);
+        }
         break;
       }
     }
@@ -384,11 +393,18 @@ public class Lang {
     return getAndroidString(null, resId);
   }
 
-  private static String getAndroidString (@Nullable TdApi.LanguagePackInfo languagePackInfo, @StringRes int resId) throws Resources.NotFoundException {
+  private static String getAndroidString (
+    @Nullable TdApi.LanguagePackInfo languagePackInfo,
+    @StringRes int resId
+  ) throws Resources.NotFoundException {
     return getLocalizedResources(languagePackInfo).getString(resId);
   }
 
-  private static String getAndroidString (@Nullable TdApi.LanguagePackInfo languagePackInfo, @StringRes int resId, Object... formatArgs) {
+  private static String getAndroidString (
+    @Nullable TdApi.LanguagePackInfo languagePackInfo,
+    @StringRes int resId,
+    Object... formatArgs
+  ) {
     return getLocalizedResources(languagePackInfo).getString(resId, formatArgs);
   }
 
@@ -494,7 +510,8 @@ public class Lang {
     }
     try {
       if (creator != null || flags != 0 || hasSpanned) {
-        String format = applyFlags(getAndroidString(allowCloud ? languagePackInfo : null, resId), flags);
+        TdApi.LanguagePackInfo targetPack = allowCloud ? languagePackInfo : null;
+        String format = applyFlags(getAndroidString(targetPack, resId), flags);
         return formatString(format, hasSpanned, creator, formatArgs);
       } else {
         return getAndroidString(allowCloud ? languagePackInfo : null, resId, formatArgs);
@@ -3884,7 +3901,9 @@ public class Lang {
     if (string == null && !StringUtils.isEmpty(language.baseLanguagePackId))
       string = queryTdlibStringValue(key, language.baseLanguagePackId);
     if (string != null && string.value != null && string.value.contains("Telegram X")) {
-      string = new TdApi.LanguagePackStringValueOrdinary(string.value.replace("Telegram X", "Telegram Y"));
+      string = new TdApi.LanguagePackStringValueOrdinary(
+        string.value.replace("Telegram X", "Telegram Y")
+      );
     }
     if (cacheKey != null) {
       putCachedString(cacheKey, string);

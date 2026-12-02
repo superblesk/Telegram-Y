@@ -275,13 +275,21 @@ public class TGCallService extends Service implements
     return tgcalls != null && tgcalls.isReconnecting();
   }
 
-  private void handleFrames (long chatId, StreamMode streamMode, StreamDevice streamDevice, List<Frame> frames) {
+  private void handleFrames (
+    long chatId,
+    StreamMode streamMode,
+    StreamDevice streamDevice,
+    List<Frame> frames
+  ) {
     if (streamMode == StreamMode.PLAYBACK &&
       (streamDevice == StreamDevice.CAMERA || streamDevice == StreamDevice.SCREEN) &&
       !remoteVideoFrameReceived &&
       frames != null && !frames.isEmpty()) {
       Frame first = frames.get(0);
-      if (first.data != null && first.frame_data != null && first.frame_data.width > 0 && first.frame_data.height > 0) {
+      if (first.data != null &&
+        first.frame_data != null &&
+        first.frame_data.width > 0 &&
+        first.frame_data.height > 0) {
         remoteVideoFrameReceived = true;
         AndroidUtils.runOnUIThread(this::syncRemoteVideoSettings);
       }
@@ -296,8 +304,10 @@ public class TGCallService extends Service implements
     if (isDestroyed || call == null || tdlib == null) {
       return;
     }
-    boolean hasAnyRemoteSource = remoteCameraStatus != StreamStatus.IDLING || remoteScreenStatus != StreamStatus.IDLING;
-    boolean hasActiveRemoteSource = remoteCameraStatus == StreamStatus.ACTIVE || remoteScreenStatus == StreamStatus.ACTIVE;
+    boolean hasAnyRemoteSource =
+      remoteCameraStatus != StreamStatus.IDLING || remoteScreenStatus != StreamStatus.IDLING;
+    boolean hasActiveRemoteSource =
+      remoteCameraStatus == StreamStatus.ACTIVE || remoteScreenStatus == StreamStatus.ACTIVE;
     boolean isPaused = hasAnyRemoteSource && !hasActiveRemoteSource;
 
     CallSettings settings = tdlib.cache().getCallSettings(call.id);
@@ -313,7 +323,9 @@ public class TGCallService extends Service implements
 
     // Do not open the remote video view on PAUSED or before the first remote frame arrives:
     // peers that turn off their camera before answering may signal PAUSED/ACTIVE without frames.
-    if (remoteVideoFrameReceived && (hasActiveRemoteSource || (settings != null && settings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE))) {
+    if (remoteVideoFrameReceived &&
+      (hasActiveRemoteSource ||
+       (settings != null && settings.getRemoteCameraState() != VoIPFloatingLayout.STATE_GONE))) {
       if (settings == null) {
         settings = new CallSettings(tdlib, call.id);
       }
@@ -328,7 +340,8 @@ public class TGCallService extends Service implements
   }
 
   private void handleRemoteSourceChanged (long chatId, RemoteSource remoteSource) {
-    if (remoteSource == null || (remoteSource.device != StreamDevice.CAMERA && remoteSource.device != StreamDevice.SCREEN)) {
+    if (remoteSource == null ||
+      (remoteSource.device != StreamDevice.CAMERA && remoteSource.device != StreamDevice.SCREEN)) {
       return;
     }
     AndroidUtils.runOnUIThread(() -> {
@@ -365,7 +378,11 @@ public class TGCallService extends Service implements
         }
         lastScreenSharing = false;
         if (ongoingCallNotification != null) {
-          startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+          startForegroundOrUpdate(
+            TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION,
+            ongoingCallNotification,
+            true
+          );
         }
         if (tgcalls != null) {
           tgcalls.setScreenShareEnabled(false);
@@ -383,7 +400,11 @@ public class TGCallService extends Service implements
         }
         lastCameraStatus = false;
         if (ongoingCallNotification != null) {
-          startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+          startForegroundOrUpdate(
+            TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION,
+            ongoingCallNotification,
+            true
+          );
         }
         if (tgcalls != null) {
           tgcalls.setCameraEnabled(false, lastCameraFrontFacing);
@@ -739,7 +760,13 @@ public class TGCallService extends Service implements
         } catch (Throwable ignored) {
           debugInformation = "{}";
         }
-        tdlib.send(new TdApi.SendCallDebugInformation(new TdApi.InputCallDiscarded(call.id), debugInformation), tdlib.typedOkHandler());
+        tdlib.send(
+          new TdApi.SendCallDebugInformation(
+            new TdApi.InputCallDiscarded(call.id),
+            debugInformation
+          ),
+          tdlib.typedOkHandler()
+        );
       }
       boolean needRating = ((TdApi.CallStateDiscarded) call.state).needRating;
       if (!sentRating && TD.canRateCall(call) && needRating) {
@@ -959,10 +986,15 @@ public class TGCallService extends Service implements
         if (cameraStatusChanged && ongoingCallNotification != null) {
           startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
         }
-        if (!tgcalls.setCameraEnabled(lastCameraStatus, lastCameraFrontFacing) && lastCameraStatus) {
+        boolean cameraEnabled = tgcalls.setCameraEnabled(lastCameraStatus, lastCameraFrontFacing);
+        if (!cameraEnabled && lastCameraStatus) {
           lastCameraStatus = false;
           if (ongoingCallNotification != null) {
-            startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+            startForegroundOrUpdate(
+              TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION,
+              ongoingCallNotification,
+              true
+            );
           }
           UI.post(() -> {
             if (!isDestroyed && call != null && call.id == callId) {
@@ -992,7 +1024,11 @@ public class TGCallService extends Service implements
           if (!fgsUpdated || !tgcalls.setScreenShareEnabled(true)) {
             lastScreenSharing = false;
             if (ongoingCallNotification != null) {
-              startForegroundOrUpdate(TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION, ongoingCallNotification, true);
+              startForegroundOrUpdate(
+                TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION,
+                ongoingCallNotification,
+                true
+              );
             }
             UI.post(() -> {
               if (!isDestroyed && call != null && call.id == callId) {
@@ -1018,8 +1054,12 @@ public class TGCallService extends Service implements
         if (settings.getSpeakerMode() != targetMode) {
           setAudioMode(targetMode);
           UI.post(() -> {
-            if (!isDestroyed && call != null && call.id == callId && !isAnyHeadsetConnected() &&
-              isAnyVideoActive(settings) == anyVideoActive && settings.getSpeakerMode() != targetMode) {
+            if (!isDestroyed &&
+              call != null &&
+              call.id == callId &&
+              !isAnyHeadsetConnected() &&
+              isAnyVideoActive(settings) == anyVideoActive &&
+              settings.getSpeakerMode() != targetMode) {
               settings.setSpeakerMode(targetMode);
             }
           });
@@ -1607,9 +1647,20 @@ public class TGCallService extends Service implements
     return true;
   }
 
-  private boolean updateForegroundServiceForMedia (int notificationId, Notification notification, boolean callAnswered) {
+  private boolean updateForegroundServiceForMedia (
+    int notificationId,
+    Notification notification,
+    boolean callAnswered
+  ) {
     try {
-      U.startForeground(this, notificationId, notification, callAnswered, lastScreenSharing, lastCameraStatus);
+      U.startForeground(
+        this,
+        notificationId,
+        notification,
+        callAnswered,
+        lastScreenSharing,
+        lastCameraStatus
+      );
       foregroundNotificationId = notificationId;
       return true;
     } catch (IllegalStateException | SecurityException e) {
@@ -2154,21 +2205,32 @@ public class TGCallService extends Service implements
     boolean disconnectedBt = prevBt && !isBtHeadsetConnected;
     boolean disconnectedWired = prevWired && !isHeadsetPlugged;
     if (shouldPrioritizeHeadset) {
-      mode = isBtHeadsetConnected ? CallSettings.SPEAKER_MODE_BLUETOOTH : CallSettings.SPEAKER_MODE_EARPIECE;
+      mode = isBtHeadsetConnected
+        ? CallSettings.SPEAKER_MODE_BLUETOOTH
+        : CallSettings.SPEAKER_MODE_EARPIECE;
     } else if (disconnectedBt && settings != null &&
       settings.getSpeakerMode() == CallSettings.SPEAKER_MODE_BLUETOOTH) {
       mode = (!isHeadsetPlugged && isAnyVideoActive(settings))
         ? CallSettings.SPEAKER_MODE_SPEAKER
         : CallSettings.SPEAKER_MODE_EARPIECE;
-    } else if (disconnectedWired && !isBtHeadsetConnected && settings != null && isAnyVideoActive(settings)) {
+    } else if (disconnectedWired &&
+      !isBtHeadsetConnected &&
+      settings != null &&
+      isAnyVideoActive(settings)) {
       mode = CallSettings.SPEAKER_MODE_SPEAKER;
     }
 
     if (settings != null) {
-      if (settings.getSpeakerMode() != mode && (this.lastAudioMode != mode || shouldPrioritizeHeadset || disconnectedBt || disconnectedWired)) {
+      boolean routingChanged = this.lastAudioMode != mode ||
+        shouldPrioritizeHeadset ||
+        disconnectedBt ||
+        disconnectedWired;
+      if (settings.getSpeakerMode() != mode && routingChanged) {
         this.lastAudioMode = mode;
         settings.setSpeakerMode(mode);
-      } else if (this.lastAudioMode != mode || prevBt != isBtHeadsetConnected || prevWired != isHeadsetPlugged) {
+      } else if (this.lastAudioMode != mode ||
+        prevBt != isBtHeadsetConnected ||
+        prevWired != isHeadsetPlugged) {
         this.lastAudioMode = mode;
         if (call != null && tdlib != null) {
           tdlib.cache().onUpdateCallSettings(call.id, settings);
@@ -2257,17 +2319,44 @@ public class TGCallService extends Service implements
     prevStats = tmp;
     prevDuration = newDuration;
 
-    boolean isWifiOrEthernet = lastNetworkType == CallNetworkType.WIFI || lastNetworkType == CallNetworkType.ETHERNET;
-    double wifiDurationDiff = (wifiSentDiff > 0 || wifiReceivedDiff > 0 || (mobileSentDiff == 0 && mobileReceivedDiff == 0 && isWifiOrEthernet)) ? durationDiff : 0;
-    double mobileDurationDiff = (mobileSentDiff > 0 || mobileReceivedDiff > 0 || (wifiSentDiff == 0 && wifiReceivedDiff == 0 && !isWifiOrEthernet)) ? durationDiff : 0;
+    boolean isWifiOrEthernet =
+      lastNetworkType == CallNetworkType.WIFI || lastNetworkType == CallNetworkType.ETHERNET;
+    boolean hasWifiTraffic = wifiSentDiff > 0 || wifiReceivedDiff > 0;
+    boolean hasMobileTraffic = mobileSentDiff > 0 || mobileReceivedDiff > 0;
+    double wifiDurationDiff =
+      (hasWifiTraffic || (!hasMobileTraffic && isWifiOrEthernet)) ? durationDiff : 0;
+    double mobileDurationDiff =
+      (hasMobileTraffic || (!hasWifiTraffic && !isWifiOrEthernet)) ? durationDiff : 0;
 
     if (wifiSentDiff > 0 || wifiReceivedDiff > 0 || wifiDurationDiff > 0) {
-      tdlib.send(new TdApi.AddNetworkStatistics(new TdApi.NetworkStatisticsEntryCall(new TdApi.NetworkTypeWiFi(), wifiSentDiff, wifiReceivedDiff, wifiDurationDiff)), tdlib.typedOkHandler());
+      tdlib.send(
+        new TdApi.AddNetworkStatistics(
+          new TdApi.NetworkStatisticsEntryCall(
+            new TdApi.NetworkTypeWiFi(),
+            wifiSentDiff,
+            wifiReceivedDiff,
+            wifiDurationDiff
+          )
+        ),
+        tdlib.typedOkHandler()
+      );
     }
 
     if (mobileSentDiff > 0 || mobileReceivedDiff > 0 || mobileDurationDiff > 0) {
-      TdApi.NetworkType type = lastNetInfo != null && lastNetInfo.isRoaming() ? new TdApi.NetworkTypeMobileRoaming() : new TdApi.NetworkTypeMobile();
-      tdlib.send(new TdApi.AddNetworkStatistics(new TdApi.NetworkStatisticsEntryCall(type, mobileSentDiff, mobileReceivedDiff, mobileDurationDiff)), tdlib.typedOkHandler());
+      TdApi.NetworkType type = lastNetInfo != null && lastNetInfo.isRoaming()
+        ? new TdApi.NetworkTypeMobileRoaming()
+        : new TdApi.NetworkTypeMobile();
+      tdlib.send(
+        new TdApi.AddNetworkStatistics(
+          new TdApi.NetworkStatisticsEntryCall(
+            type,
+            mobileSentDiff,
+            mobileReceivedDiff,
+            mobileDurationDiff
+          )
+        ),
+        tdlib.typedOkHandler()
+      );
     }
   }
 
@@ -2357,7 +2446,9 @@ public class TGCallService extends Service implements
       if (tgcalls == null) {
         tgcalls = new NTgCallsInterface(tdlib, call, state, stateListener, forceTcp);
         tgcalls.setRemoteSourceChangeCallback(this::handleRemoteSourceChanged);
-        tgcalls.setStreamEndCallback((chatId, streamType, device) -> handleLocalStreamEnded(device));
+        tgcalls.setStreamEndCallback(
+          (chatId, streamType, device) -> handleLocalStreamEnded(device)
+        );
         tgcalls.setFrameCallback(this::handleFrames);
         this.callListener = new PrivateCallListener() {
           @Override

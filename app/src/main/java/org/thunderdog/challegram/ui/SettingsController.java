@@ -1275,7 +1275,12 @@ public class SettingsController extends ViewController<Void> implements
           b.item(new OptionItem(R.id.btn_tdlib, Lang.getCharSequence(R.string.format_commit, "TDLib " + Td.tdlibVersion(), Td.tdlibCommitHash()), OptionColor.NORMAL, R.drawable.baseline_tdlib_24));
         }
         b.item(new OptionItem(R.id.btn_openssl, Lang.getCharSequence(R.string.format_commit, "OpenSSL " + BuildConfig.OPENSSL_VERSION_FULL, BuildConfig.OPENSSL_COMMIT), OptionColor.NORMAL, R.drawable.baseline_lock_24));
-        b.item(new OptionItem(R.id.btn_ntgcalls, Lang.getCharSequence(R.string.format_commit, "NTgCalls", BuildConfig.NTGCALLS_VERSION), OptionColor.NORMAL, R.drawable.baseline_phone_in_talk_24));
+        b.item(new OptionItem(
+          R.id.btn_ntgcalls,
+          Lang.getCharSequence(R.string.format_commit, "NTgCalls", BuildConfig.NTGCALLS_VERSION),
+          OptionColor.NORMAL,
+          R.drawable.baseline_phone_in_talk_24
+        ));
         b.item(new OptionItem(R.id.btn_ffmpeg, Lang.getCharSequence(R.string.format_commit, "FFmpeg", BuildConfig.FFMPEG_COMMIT), OptionColor.NORMAL, R.drawable.baseline_ffmpeg_24));
         if (BuildConfig.WEBP_ENABLED && N.hasBuiltInWebpSupport()) {
           b.item(new OptionItem(R.id.btn_webp, Lang.getCharSequence(R.string.format_commit, "WebP", BuildConfig.WEBP_COMMIT), OptionColor.NORMAL, R.drawable.dotvhs_baseline_webp_24));

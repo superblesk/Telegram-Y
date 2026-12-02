@@ -56,12 +56,14 @@ public final class CallCameraPreview {
   }
 
   public void start (boolean frontFacing) {
-    if (!Config.CAMERA_X_AVAILABLE || Settings.instance().getCameraType() == Settings.CAMERA_TYPE_SYSTEM) {
+    if (!Config.CAMERA_X_AVAILABLE ||
+      Settings.instance().getCameraType() == Settings.CAMERA_TYPE_SYSTEM) {
       view.setVisibility(View.GONE);
       return;
     }
     final int currentGeneration = ++generation;
-    final com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(context);
+    final com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> future =
+      ProcessCameraProvider.getInstance(context);
     future.addListener(() -> {
       if (currentGeneration != generation) {
         return;
@@ -82,9 +84,14 @@ public final class CallCameraPreview {
         }
         Preview preview = new Preview.Builder().build();
         preview.setSurfaceProvider(view.getSurfaceProvider());
-        provider.bindToLifecycle((LifecycleOwner) context, new CameraSelector.Builder()
-          .requireLensFacing(frontFacing ? CameraSelector.LENS_FACING_FRONT : CameraSelector.LENS_FACING_BACK)
-          .build(), preview);
+        int lensFacing = frontFacing
+          ? CameraSelector.LENS_FACING_FRONT
+          : CameraSelector.LENS_FACING_BACK;
+        provider.bindToLifecycle(
+          (LifecycleOwner) context,
+          new CameraSelector.Builder().requireLensFacing(lensFacing).build(),
+          preview
+        );
         boundPreview = preview;
       } catch (Throwable t) {
         Log.e(Log.TAG_VOIP, "Unable to start camera preview", t);

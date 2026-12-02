@@ -428,17 +428,47 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       int buttonColorId = getHeaderIconColorId();
 
       if (mode == Mode.SECRET || mode == Mode.USER) {
-        // HeaderView inserts at index 0 for RTL, at the end for LTR: keep visual order video, then voice.
+        // HeaderView inserts at index 0 for RTL, at the end for LTR:
+        // keep visual order video, then voice.
         if (Lang.rtl()) {
-          callButton = header.addButton(realMenu, R.id.menu_btn_call, R.drawable.baseline_phone_24, buttonColorId, this, Screen.dp(48f));
-          videoCallButton = header.addButton(realMenu, R.id.menu_btn_video_call, R.drawable.baseline_videocam_24, buttonColorId, this, Screen.dp(48f));
+          callButton = header.addButton(
+            realMenu,
+            R.id.menu_btn_call,
+            R.drawable.baseline_phone_24,
+            buttonColorId,
+            this,
+            Screen.dp(48f)
+          );
+          videoCallButton = header.addButton(
+            realMenu,
+            R.id.menu_btn_video_call,
+            R.drawable.baseline_videocam_24,
+            buttonColorId,
+            this,
+            Screen.dp(48f)
+          );
         } else {
-          videoCallButton = header.addButton(realMenu, R.id.menu_btn_video_call, R.drawable.baseline_videocam_24, buttonColorId, this, Screen.dp(48f));
-          callButton = header.addButton(realMenu, R.id.menu_btn_call, R.drawable.baseline_phone_24, buttonColorId, this, Screen.dp(48f));
+          videoCallButton = header.addButton(
+            realMenu,
+            R.id.menu_btn_video_call,
+            R.drawable.baseline_videocam_24,
+            buttonColorId,
+            this,
+            Screen.dp(48f)
+          );
+          callButton = header.addButton(
+            realMenu,
+            R.id.menu_btn_call,
+            R.drawable.baseline_phone_24,
+            buttonColorId,
+            this,
+            Screen.dp(48f)
+          );
         }
         videoCallButton.setVisibility(BuildConfig.CALLS_AVAILABLE ? View.VISIBLE : View.GONE);
-        videoCallButton.setAlpha(userFull != null && (userFull.canBeCalled || userFull.hasPrivateCalls) ? 1f : 0f);
-        callButton.setAlpha(userFull != null && (userFull.canBeCalled || userFull.hasPrivateCalls) ? 1f : 0f);
+        boolean canCall = userFull != null && (userFull.canBeCalled || userFull.hasPrivateCalls);
+        videoCallButton.setAlpha(canCall ? 1f : 0f);
+        callButton.setAlpha(canCall ? 1f : 0f);
       }
 
       if (mode == Mode.SECRET) {
@@ -2552,7 +2582,9 @@ public class ProfileController extends ViewController<ProfileController.Args> im
 
   private void checkUserButtons () {
     if (headerView != null && !isEditing() && userFull != null) {
-      float alpha = BuildConfig.CALLS_AVAILABLE && (userFull.canBeCalled || userFull.hasPrivateCalls) ? 1f : 0f;
+      boolean canCall =
+        BuildConfig.CALLS_AVAILABLE && (userFull.canBeCalled || userFull.hasPrivateCalls);
+      float alpha = canCall ? 1f : 0f;
       headerView.updateButtonAlpha(getMenuId(), R.id.menu_btn_call, alpha);
       headerView.updateButtonAlpha(getMenuId(), R.id.menu_btn_video_call, alpha);
     }
@@ -6415,7 +6447,11 @@ public class ProfileController extends ViewController<ProfileController.Args> im
         final boolean res = tdlib.ui().updateTTLButton(getMenuId(), headerView, chat, false);
         if (headerView != null) {
           headerView.updateButton(getMenuId(), R.id.menu_btn_call, data -> data.setTranslationX(res ? 0f : Screen.dp(StopwatchHeaderButton.WIDTH)));
-          headerView.updateButton(getMenuId(), R.id.menu_btn_video_call, data -> data.setTranslationX(res ? 0f : Screen.dp(StopwatchHeaderButton.WIDTH)));
+          headerView.updateButton(
+            getMenuId(),
+            R.id.menu_btn_video_call,
+            data -> data.setTranslationX(res ? 0f : Screen.dp(StopwatchHeaderButton.WIDTH))
+          );
         }
       }
     });

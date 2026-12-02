@@ -611,7 +611,13 @@ debugCall id:long debug:string = Ok;
     makeCallDelayed(context, userId, userFull, needPrompt, false);
   }
 
-  private void makeCallDelayed (final ViewController<?> context, final long userId, @Nullable final TdApi.UserFullInfo userFull, final boolean needPrompt, final boolean isVideo) {
+  private void makeCallDelayed (
+    final ViewController<?> context,
+    final long userId,
+    @Nullable final TdApi.UserFullInfo userFull,
+    final boolean needPrompt,
+    final boolean isVideo
+  ) {
     UI.post(() -> makeCall(context, userId, userFull, needPrompt, isVideo), 180l);
   }
 
@@ -638,7 +644,11 @@ debugCall id:long debug:string = Ok;
     makeCall(context, userId, userFull, Settings.instance().needOutboundCallsPrompt(), false);
   }
 
-  public void makeVideoCall (final ViewController<?> context, final long userId, @Nullable TdApi.UserFullInfo userFull) {
+  public void makeVideoCall (
+    final ViewController<?> context,
+    final long userId,
+    @Nullable TdApi.UserFullInfo userFull
+  ) {
     makeCall(context, userId, userFull, Settings.instance().needOutboundCallsPrompt(), true);
   }
 
@@ -646,7 +656,13 @@ debugCall id:long debug:string = Ok;
     makeCall(context, userId, userFull, needPrompt, false);
   }
 
-  private void makeCall (final ViewController<?> context, final long userId, @Nullable TdApi.UserFullInfo userFull, final boolean needPrompt, final boolean isVideo) {
+  private void makeCall (
+    final ViewController<?> context,
+    final long userId,
+    @Nullable TdApi.UserFullInfo userFull,
+    final boolean needPrompt,
+    final boolean isVideo
+  ) {
     if (userId == 0) {
       return;
     }
@@ -770,9 +786,16 @@ debugCall id:long debug:string = Ok;
     }
   }
 
-  private boolean checkCameraPermissions (final ViewController<?> context, final Runnable onGranted) {
+  private boolean checkCameraPermissions (
+    final ViewController<?> context,
+    final Runnable onGranted
+  ) {
     BaseActivity activity = context.context();
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+      ContextCompat.checkSelfPermission(
+        activity,
+        Manifest.permission.CAMERA
+      ) == PackageManager.PERMISSION_GRANTED) {
       return true;
     }
     activity.requestCameraPermissionForCall((code, permissions, grantResults, grantCount) -> {
@@ -789,7 +812,10 @@ debugCall id:long debug:string = Ok;
     if (Settings.instance().ntgCallsAskCamera()) {
       context.showOptions(Lang.getString(R.string.VoipSelectCamera),
         new int[] {R.id.btn_camera_front, R.id.btn_camera_rear},
-        new String[] {Lang.getString(R.string.VoipFrontCamera), Lang.getString(R.string.VoipBackCamera)},
+        new String[] {
+          Lang.getString(R.string.VoipFrontCamera),
+          Lang.getString(R.string.VoipBackCamera)
+        },
         null,
         new int[] {R.drawable.baseline_camera_front_24, R.drawable.baseline_camera_rear_24},
         (itemView, id) -> {
@@ -803,8 +829,14 @@ debugCall id:long debug:string = Ok;
     }
   }
 
-  private void createCall (final ViewController<?> context, final long userId, final boolean isVideo, final boolean cameraFrontFacing) {
-    context.tdlib().send(new TdApi.CreateCall(userId, VoIP.getProtocol(), isVideo), (callId, error) -> {
+  private void createCall (
+    final ViewController<?> context,
+    final long userId,
+    final boolean isVideo,
+    final boolean cameraFrontFacing
+  ) {
+    TdApi.CreateCall request = new TdApi.CreateCall(userId, VoIP.getProtocol(), isVideo);
+    context.tdlib().send(request, (callId, error) -> {
       if (error != null) {
         Log.e(Log.TAG_VOIP, "Failed to create call: %s", TD.toErrorString(error));
         UI.showError(error);
@@ -820,7 +852,9 @@ debugCall id:long debug:string = Ok;
               settings = new CallSettings(context.tdlib(), createdCallId);
             }
             TGCallService service = TGCallService.currentInstance();
-            boolean hasHeadset = service != null ? service.isAnyHeadsetConnected() : TGCallService.hasAnyHeadsetConnected(AppContext.get());
+            boolean hasHeadset = service != null
+              ? service.isAnyHeadsetConnected()
+              : TGCallService.hasAnyHeadsetConnected(AppContext.get());
             if (!hasHeadset) {
               settings.setSpeakerMode(CallSettings.SPEAKER_MODE_SPEAKER);
             }
