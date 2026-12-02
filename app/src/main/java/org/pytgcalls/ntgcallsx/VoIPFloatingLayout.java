@@ -52,6 +52,8 @@ public class VoIPFloatingLayout extends FrameLayout {
   private float rightPadding;
   private float topPadding;
   private float bottomPadding;
+  private float uiVisibilityFactor = 1f;
+  private int extraBottomInset;
 
   float toFloatingModeProgress = 0;
 
@@ -146,6 +148,7 @@ public class VoIPFloatingLayout extends FrameLayout {
     if (parent == null || !floatingMode || switchingToFloatingMode || !active) {
       return;
     }
+    updatePadding();
 
     float xPoint = leftPadding + (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - width) * xRelative;
     float yPoint = topPadding + (((View) parent).getMeasuredHeight() - bottomPadding - topPadding - height) * yRelative;
@@ -203,11 +206,61 @@ public class VoIPFloatingLayout extends FrameLayout {
     updatePadding();
   }
 
+  private float computeBottomPadding (float uiFactor) {
+    float hiddenBottom = Screen.dp(16) + extraBottomInset;
+    float visibleBottom = Screen.dp(166) + extraBottomInset;
+    return hiddenBottom + (visibleBottom - hiddenBottom) * uiFactor;
+  }
+
   private void updatePadding() {
     leftPadding = Screen.dp(16);
     rightPadding = Screen.dp(16);
     topPadding = Screen.dp(166);
-    bottomPadding = Screen.dp(166);
+    bottomPadding = computeBottomPadding(uiVisibilityFactor);
+  }
+
+  public void setExtraBottomInset (int extraBottomInset) {
+    if (this.extraBottomInset == extraBottomInset) {
+      return;
+    }
+    float prevBottomPadding = computeBottomPadding(uiVisibilityFactor);
+    this.extraBottomInset = extraBottomInset;
+    updatePadding();
+    applyBottomPaddingChange(prevBottomPadding);
+  }
+
+  public void setUiVisibilityFactor (float factor) {
+    if (this.uiVisibilityFactor == factor) {
+      return;
+    }
+    float prevBottomPadding = computeBottomPadding(this.uiVisibilityFactor);
+    this.uiVisibilityFactor = factor;
+    updatePadding();
+    applyBottomPaddingChange(prevBottomPadding);
+  }
+
+  private void applyBottomPaddingChange (float prevBottomPadding) {
+    ViewParent parent = getParent();
+    if (!floatingMode || switchingToFloatingMode || moving || parent == null || getMeasuredHeight() <= 0) {
+      return;
+    }
+    int parentHeight = ((View) parent).getMeasuredHeight();
+    if (parentHeight <= 0) {
+      return;
+    }
+    float deltaBottom = prevBottomPadding - bottomPadding;
+    float prevMaxY = Math.max(topPadding, parentHeight - prevBottomPadding - getMeasuredHeight());
+    float newMaxY = Math.max(topPadding, parentHeight - bottomPadding - getMeasuredHeight());
+    float currentY = getTranslationY();
+    if (deltaBottom > 0) {
+      if (currentY >= prevMaxY - Screen.dp(24)) {
+        setTranslationY(Math.min(newMaxY, currentY + deltaBottom));
+      }
+    } else if (deltaBottom < 0) {
+      if (currentY > newMaxY) {
+        setTranslationY(newMaxY);
+      }
+    }
   }
 
   @SuppressLint("Recycle")

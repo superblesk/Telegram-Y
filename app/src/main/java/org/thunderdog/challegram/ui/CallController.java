@@ -43,6 +43,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.animation.OvershootInterpolator;
 import android.widget.ImageView;
@@ -120,7 +121,7 @@ import tgx.td.ChatId;
 
 public class CallController extends ViewController<CallController.Arguments> implements TdlibCache.UserDataChangeListener, TdlibCache.CallStateChangeListener, View.OnClickListener, FactorAnimator.Target, Runnable, CallControlsLayout.CallControlCallback, ActivityResultHandler, Screen.StatusBarHeightChangeListener {
   private static final boolean DEBUG_FADE_BRANDING = true;
-  private static final long CALL_UI_HIDE_DELAY = 5000L;
+  private static final long CALL_UI_HIDE_DELAY = 3500L;
   private static final long DURATION_UI_FADE = 250L;
   private static final int ANIMATOR_UI_VISIBILITY = 7;
 
@@ -415,6 +416,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
     Views.setPaddingBottom(buttonWrap, extraBottomInset);
     Views.setLayoutHeight(buttonWrap, Screen.dp(76f) + extraBottomInset);
     Views.setPaddingBottom(callControlsLayout, extraBottomInset);
+    if (currentUserCameraFloatingLayout != null) {
+      currentUserCameraFloatingLayout.setExtraBottomInset(extraBottomInset);
+    }
+    if (callingUserMiniFloatingLayout != null) {
+      callingUserMiniFloatingLayout.setExtraBottomInset(extraBottomInset);
+    }
   }
 
   @Override
@@ -464,6 +471,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
     avatarView = new AvatarView(context) {
       private final Drawable topShadow = ScrimUtil.makeCubicGradientScrimDrawable(0xff000000, 2, Gravity.TOP, false);
+      private final float touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+      private float downX, downY;
 
       @Override
       protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
@@ -480,12 +489,20 @@ public class CallController extends ViewController<CallController.Arguments> imp
         super.onTouchEvent(event);
         switch (event.getAction()) {
           case MotionEvent.ACTION_DOWN:
+            downX = event.getX();
+            downY = event.getY();
             return true;
-          case MotionEvent.ACTION_UP:
+          case MotionEvent.ACTION_UP: {
+            float dx = event.getX() - downX;
+            float dy = event.getY() - downY;
             if (emojiExpandFactor == 1f && isEmojiExpanded) {
               setEmojiExpanded(false);
+            } else if (dx * dx + dy * dy <= touchSlop * touchSlop && isVideoUiActive() && !uiHidden && uiVisibilityFactor >= .99f) {
+              UI.cancel(hideUiRunnable);
+              setUiHidden(true, true);
             }
             return true;
+          }
         }
         return false;
       }
@@ -514,6 +531,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
     contentView.addView(callingUserTextureView);
 
     currentUserCameraFloatingLayout = new VoIPFloatingLayout(context);
+    currentUserCameraFloatingLayout.setExtraBottomInset(extraBottomInset);
+    currentUserCameraFloatingLayout.setUiVisibilityFactor(uiVisibilityFactor);
     currentUserCameraFloatingLayout.setDelegate((progress, value) -> currentUserTextureView.setScreenShareMiniProgress(progress, value));
     currentUserCameraFloatingLayout.setRelativePosition(1f, 1f);
     currentUserCameraFloatingLayout.setVisibility(View.GONE);
@@ -541,6 +560,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
     contentView.addView(currentUserCameraFloatingLayout, FrameLayoutFix.newParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
     callingUserMiniFloatingLayout = new VoIPFloatingLayout(context);
+    callingUserMiniFloatingLayout.setExtraBottomInset(extraBottomInset);
+    callingUserMiniFloatingLayout.setUiVisibilityFactor(uiVisibilityFactor);
     callingUserMiniFloatingLayout.alwaysFloating = true;
     callingUserMiniFloatingLayout.setRelativePosition(1f, 1f);
     callingUserMiniFloatingLayout.setFloatingMode(true, false);
@@ -1836,6 +1857,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
     if (this.uiVisibilityFactor != factor) {
       this.uiVisibilityFactor = factor;
       updateUiAlpha();
+      if (currentUserCameraFloatingLayout != null) {
+        currentUserCameraFloatingLayout.setUiVisibilityFactor(factor);
+      }
+      if (callingUserMiniFloatingLayout != null) {
+        callingUserMiniFloatingLayout.setUiVisibilityFactor(factor);
+      }
       if (avatarView != null) {
         avatarView.invalidate();
       }
