@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Cabang eksperimen **Telegram X** yang menyasarkan pariti penuh atau tinggi dengan klien Telegram standard. Berasaskan **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">Cuping telinga</string>
+  <string name="VoipAudioRoutingSpeaker">Pembesar suara</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Perkongsian skrin</string>
+  <string name="VoipSharingYourScreen">Anda sedang berkongsi skrin</string>
+  <string name="VoipSelectCamera">Kamera mana yang patut digunakan?</string>
+  <string name="VoipAskCameraBeforeCall">Tanya kamera mana yang hendak digunakan</string>
+  <string name="VoipDefaultCamera">Kamera lalai</string>
+  <string name="VoipFrontCamera">Kamera hadapan</string>
+  <string name="VoipBackCamera">Kamera belakang</string>
+  <string name="VoipSendMessage">Hantar mesej</string>
+</resources>

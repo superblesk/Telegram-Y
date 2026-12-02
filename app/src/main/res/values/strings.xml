@@ -8,7 +8,7 @@
   <string name="Page4Title">Powerful</string>
   <string name="Page5Title">Secure</string>
   <string name="Page6Title">Cloud-Based</string>
-  <string name="Page1Message">The world\'s **fastest** messaging app.\nIt is **free** and **secure**.</string>
+  <string name="Page1Message">Experimental fork of **Telegram X** aiming for full or high parity with the standard Telegram client. Based on **TDLib**.</string>
   <string name="Page2Message">**Telegram** delivers messages\nfaster than any other application.</string>
   <string name="Page3Message">**Telegram** provides free unlimited\ncloud storage for chats and media.</string>
   <string name="Page4Message">**Telegram** has no limits on\nthe size of your media and chats.</string>

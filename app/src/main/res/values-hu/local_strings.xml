@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">A **Telegram X** kísérleti forkja, amely teljes vagy magas szintű paritásra törekszik a szabványos Telegram klienssel. **TDLib** alapú.</string>
+  <string name="VoipAudioRoutingEarpiece">Fülhallgató</string>
+  <string name="VoipAudioRoutingSpeaker">Hangszóró</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Képernyőmegosztás</string>
+  <string name="VoipSharingYourScreen">Megosztod a képernyődet</string>
+  <string name="VoipSelectCamera">Melyik kamerát használja?</string>
+  <string name="VoipAskCameraBeforeCall">Kérdezzen rá a kamerára</string>
+  <string name="VoipDefaultCamera">Alapértelmezett kamera</string>
+  <string name="VoipFrontCamera">Előlapi kamera</string>
+  <string name="VoipBackCamera">Hátlapi kamera</string>
+  <string name="VoipSendMessage">Üzenet küldése</string>
+</resources>

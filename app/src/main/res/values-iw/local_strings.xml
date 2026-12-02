@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">פרויקט ניסיוני המבוסס על **Telegram X** השואף לתאימות מלאה או גבוהה עם לקוח טלגרם הרשמי. מבוסס על **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">אפרכסת</string>
+  <string name="VoipAudioRoutingSpeaker">רמקול</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">שיתוף מסך</string>
+  <string name="VoipSharingYourScreen">המסך שלך משותף</string>
+  <string name="VoipSelectCamera">באיזו מצלמה להשתמש?</string>
+  <string name="VoipAskCameraBeforeCall">שאל באיזו מצלמה להשתמש</string>
+  <string name="VoipDefaultCamera">מצלמת ברירת מחדל</string>
+  <string name="VoipFrontCamera">מצלמה קדמית</string>
+  <string name="VoipBackCamera">מצלמה אחורית</string>
+  <string name="VoipSendMessage">שלח הודעה</string>
+</resources>

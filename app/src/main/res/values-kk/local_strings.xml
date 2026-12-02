@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Стандартты Telegram клиентімен толық немесе жоғары паритетке ұмтылатын **Telegram X** эксперименттік форкі. **TDLib** негізінде.</string>
+  <string name="VoipAudioRoutingEarpiece">Сөйлесу динамигі</string>
+  <string name="VoipAudioRoutingSpeaker">Динамик</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Экранды бөлісу</string>
+  <string name="VoipSharingYourScreen">Экранды бөлісіп жатырсыз</string>
+  <string name="VoipSelectCamera">Қай камераны пайдалану керек?</string>
+  <string name="VoipAskCameraBeforeCall">Қай камераны пайдалануды сұрау</string>
+  <string name="VoipDefaultCamera">Әдепкі камера</string>
+  <string name="VoipFrontCamera">Алдыңғы камера</string>
+  <string name="VoipBackCamera">Артқы камера</string>
+  <string name="VoipSendMessage">Хабарлама жіберу</string>
+</resources>

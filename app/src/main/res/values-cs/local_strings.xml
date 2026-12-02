@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Experimentální fork **Telegram X** usilující o plnou nebo vysokou paritu se standardním klientem Telegram. Založeno na **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">Sluchátko</string>
+  <string name="VoipAudioRoutingSpeaker">Reproduktor</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Sdílení obrazovky</string>
+  <string name="VoipSharingYourScreen">Sdílíte svou obrazovku</string>
+  <string name="VoipSelectCamera">Kterou kameru použít?</string>
+  <string name="VoipAskCameraBeforeCall">Zeptat se, kterou kameru použít</string>
+  <string name="VoipDefaultCamera">Výchozí kamera</string>
+  <string name="VoipFrontCamera">Přední kamera</string>
+  <string name="VoipBackCamera">Zadní kamera</string>
+  <string name="VoipSendMessage">Odeslat zprávu</string>
+</resources>

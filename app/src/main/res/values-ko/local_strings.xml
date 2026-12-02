@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">표준 Telegram 클라이언트와 완전하거나 높은 수준의 패리티를 목표로 하는 **Telegram X**의 실험적 포크입니다. **TDLib** 기반.</string>
+  <string name="VoipAudioRoutingEarpiece">수화기</string>
+  <string name="VoipAudioRoutingSpeaker">스피커</string>
+  <string name="VoipAudioRoutingBluetooth">블루투스</string>
+  <string name="VoipScreenSharing">화면 공유</string>
+  <string name="VoipSharingYourScreen">화면을 공유하는 중</string>
+  <string name="VoipSelectCamera">어떤 카메라를 사용할까요?</string>
+  <string name="VoipAskCameraBeforeCall">사용할 카메라 묻기</string>
+  <string name="VoipDefaultCamera">기본 카메라</string>
+  <string name="VoipFrontCamera">전면 카메라</string>
+  <string name="VoipBackCamera">후면 카메라</string>
+  <string name="VoipSendMessage">메시지 보내기</string>
+</resources>

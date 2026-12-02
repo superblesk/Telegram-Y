@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">Standart Telegram istemcisiyle tam veya yüksek eşitliği hedefleyen deneysel **Telegram X** çatalı. **TDLib** tabanlıdır.</string>
+  <string name="VoipAudioRoutingEarpiece">Ahize</string>
+  <string name="VoipAudioRoutingSpeaker">Hoparlör</string>
+  <string name="VoipAudioRoutingBluetooth">Bluetooth</string>
+  <string name="VoipScreenSharing">Ekran paylaşımı</string>
+  <string name="VoipSharingYourScreen">Ekranınızı paylaşıyorsunuz</string>
+  <string name="VoipSelectCamera">Hangi kamera kullanılsın?</string>
+  <string name="VoipAskCameraBeforeCall">Hangi kameranın kullanılacağını sor</string>
+  <string name="VoipDefaultCamera">Varsayılan kamera</string>
+  <string name="VoipFrontCamera">Ön kamera</string>
+  <string name="VoipBackCamera">Arka kamera</string>
+  <string name="VoipSendMessage">Mesaj gönder</string>
+</resources>

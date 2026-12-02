@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">انشعاب آزمایشی از **Telegram X** با هدف برابری کامل یا بالا با نسخه استاندارد تلگرام. بر پایه **TDLib**.</string>
+  <string name="VoipAudioRoutingEarpiece">گوشی</string>
+  <string name="VoipAudioRoutingSpeaker">بلندگو</string>
+  <string name="VoipAudioRoutingBluetooth">بلوتوث</string>
+  <string name="VoipScreenSharing">اشتراک‌گذاری صفحه</string>
+  <string name="VoipSharingYourScreen">در حال اشتراک‌گذاری صفحه</string>
+  <string name="VoipSelectCamera">از کدام دوربین استفاده شود؟</string>
+  <string name="VoipAskCameraBeforeCall">پرسیدن دوربین مورد استفاده</string>
+  <string name="VoipDefaultCamera">دوربین پیش‌فرض</string>
+  <string name="VoipFrontCamera">دوربین جلو</string>
+  <string name="VoipBackCamera">دوربین عقب</string>
+  <string name="VoipSendMessage">ارسال پیام</string>
+</resources>

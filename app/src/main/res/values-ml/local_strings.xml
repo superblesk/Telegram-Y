@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+  <string name="Page1Message">സാധാരണ ടെലിഗ്രാം ക്ലയന്റുമായി പൂർണ്ണമായതോ ഉയർന്നതോ ആയ തുല്യത ലക്ഷ്യമിടുന്ന **Telegram X**-ന്റെ പരീക്ഷണാത്മക ഫോർക്ക്. **TDLib** അടിസ്ഥാനമാക്കിയത്.</string>
+  <string name="VoipAudioRoutingEarpiece">ഇയർപീസ്</string>
+  <string name="VoipAudioRoutingSpeaker">സ്പീക്കർ</string>
+  <string name="VoipAudioRoutingBluetooth">ബ്ലൂടൂത്ത്</string>
+  <string name="VoipScreenSharing">സ്ക്രീൻ പങ്കിടൽ</string>
+  <string name="VoipSharingYourScreen">നിങ്ങളുടെ സ്ക്രീൻ പങ്കിടുന്നു</string>
+  <string name="VoipSelectCamera">ഏത് ക്യാമറ ഉപയോഗിക്കണം?</string>
+  <string name="VoipAskCameraBeforeCall">ഏത് ക്യാമറ ഉപയോഗിക്കണമെന്ന് ചോദിക്കുക</string>
+  <string name="VoipDefaultCamera">ഡിഫോൾട്ട് ക്യാമറ</string>
+  <string name="VoipFrontCamera">മുൻ ക്യാമറ</string>
+  <string name="VoipBackCamera">പിൻ ക്യാമറ</string>
+  <string name="VoipSendMessage">സന്ദേശം അയയ്ക്കുക</string>
+</resources>
