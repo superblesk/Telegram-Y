@@ -86,7 +86,6 @@ public final class CallCameraPreview {
           .requireLensFacing(frontFacing ? CameraSelector.LENS_FACING_FRONT : CameraSelector.LENS_FACING_BACK)
           .build(), preview);
         boundPreview = preview;
-        view.setScaleX(frontFacing ? -1f : 1f);
       } catch (Throwable t) {
         Log.e(Log.TAG_VOIP, "Unable to start camera preview", t);
       }
