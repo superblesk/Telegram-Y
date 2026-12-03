@@ -5716,7 +5716,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
         return true;
       } else if (id == R.id.btn_messageCall) {
         cancelSheduledKeyboardOpeningAndHideAllKeyboards();
-        tdlib.context().calls().makeCall(this, tdlib.calleeUserId(selectedMessage.getMessage()), null);
+        TdApi.Message msg = selectedMessage.getMessage();
+        long calleeUserId = tdlib.calleeUserId(msg);
+        boolean isVideo = msg.content.getConstructor() == TdApi.MessageCall.CONSTRUCTOR &&
+          ((TdApi.MessageCall) msg.content).isVideo;
+        if (isVideo) {
+          tdlib.context().calls().makeVideoCall(this, calleeUserId, null);
+        } else {
+          tdlib.context().calls().makeCall(this, calleeUserId, null);
+        }
         return true;
       } else if (id == R.id.btn_messageShareCallLogs) {
         VoIPLogs.Pair logFiles = (VoIPLogs.Pair) selectedMessageTag;

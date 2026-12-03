@@ -718,9 +718,14 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
           break;
         }
         case TdApi.MessageCall.CONSTRUCTOR: {
+          TdApi.MessageCall call = (TdApi.MessageCall) content;
           ids.append(R.id.btn_messageCall);
-          icons.append(R.drawable.baseline_phone_24);
-          strings.append(msg.isOutgoing() || ((TdApi.MessageCall) content).duration > 0 ? R.string.CallAgain : R.string.CallBack);
+          icons.append(
+            call.isVideo ? R.drawable.baseline_videocam_24 : R.drawable.baseline_phone_24
+          );
+          strings.append(
+            msg.isOutgoing() || call.duration > 0 ? R.string.CallAgain : R.string.CallBack
+          );
           break;
         }
         case TdApi.MessageContact.CONSTRUCTOR: {

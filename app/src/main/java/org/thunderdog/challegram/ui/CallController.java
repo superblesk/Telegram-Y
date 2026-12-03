@@ -985,7 +985,11 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   @Override
   public void onCallRestart (TdApi.Call call) {
-    tdlib.context().calls().makeCall(this, call.userId, null);
+    if (call.isVideo) {
+      tdlib.context().calls().makeVideoCall(this, call.userId, null);
+    } else {
+      tdlib.context().calls().makeCall(this, call.userId, null);
+    }
   }
 
   public boolean compareUserId (long userId) {

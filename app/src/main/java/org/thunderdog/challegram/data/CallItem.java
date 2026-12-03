@@ -98,6 +98,10 @@ public class CallItem {
     return lastMessage().isOutgoing;
   }
 
+  public boolean isVideoCall () {
+    return ((TdApi.MessageCall) lastMessage().content).isVideo;
+  }
+
   public boolean isEmpty () {
     return messages.isEmpty();
   }
@@ -237,7 +241,12 @@ public class CallItem {
       TdApi.MessageCall call = (TdApi.MessageCall) message.content;
       TdApi.MessageCall lastCall = (TdApi.MessageCall) firstMessage.content;
 
-      if (call.duration == lastCall.duration && call.duration == 0 && (call.discardReason.getConstructor() == lastCall.discardReason.getConstructor() || (TD.isCallMissedOrCancelled(call.discardReason) && TD.isCallMissedOrCancelled(lastCall.discardReason)))) {
+      if (call.isVideo == lastCall.isVideo &&
+        call.duration == lastCall.duration &&
+        call.duration == 0 &&
+        (call.discardReason.getConstructor() == lastCall.discardReason.getConstructor() ||
+          (TD.isCallMissedOrCancelled(call.discardReason) &&
+            TD.isCallMissedOrCancelled(lastCall.discardReason)))) {
         messages.add(message);
         return true;
       }

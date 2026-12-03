@@ -728,7 +728,11 @@ public class CallListController extends RecyclerViewController<Void> implements
     ListItem item = (ListItem) v.getTag();
     if (item != null && item.getViewType() == ListItem.TYPE_CHAT_BETTER) {
       CallItem call = (CallItem) item.getData();
-      tdlib.context().calls().makeCall(CallListController.this, call.getUserId(), null);
+      if (call.isVideoCall()) {
+        tdlib.context().calls().makeVideoCall(CallListController.this, call.getUserId(), null);
+      } else {
+        tdlib.context().calls().makeCall(CallListController.this, call.getUserId(), null);
+      }
     }
   }
 
