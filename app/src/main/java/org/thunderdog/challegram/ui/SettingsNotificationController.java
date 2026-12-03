@@ -1166,6 +1166,10 @@ public class SettingsNotificationController extends RecyclerViewController<Setti
           view.setData(Settings.instance().ntgCallsDefaultCameraFront() ? R.string.VoipFrontCamera : R.string.VoipBackCamera);
           return;
         }
+        if (itemId == R.id.btn_ntgCallsVideoResolution) {
+          view.setData(getVideoResolutionName(Settings.instance().ntgCallsVideoResolution()));
+          return;
+        }
         if (itemId == R.id.btn_notifications_preview) {
           view.getToggler().setRadioEnabled(tdlib.notifications().defaultShowPreview(getScope(item)), isUpdate);
         } else if (itemId == R.id.btn_notifications_contentPreview) {
@@ -1860,6 +1864,13 @@ public class SettingsNotificationController extends RecyclerViewController<Setti
           R.string.VoipDefaultCamera
         ));
       }
+      items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
+      items.add(new ListItem(
+        ListItem.TYPE_VALUED_SETTING,
+        R.id.btn_ntgCallsVideoResolution,
+        0,
+        R.string.VoipVideoResolution
+      ));
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
     }
 
@@ -1906,6 +1917,16 @@ public class SettingsNotificationController extends RecyclerViewController<Setti
       0,
       Device.IS_SAMSUNG ? R.string.FullScreenAlerts : R.string.FullScreenNotifications
     ));
+  }
+
+  private static String getVideoResolutionName (int resolution) {
+    if (resolution == Settings.VIDEO_RESOLUTION_480P) {
+      return "480p (SD)";
+    }
+    if (resolution == Settings.VIDEO_RESOLUTION_720P) {
+      return "720p (HD)";
+    }
+    return "1080p (Full HD)";
   }
 
   private void updateNtgCallCameraRows (boolean askCamera) {
@@ -2254,6 +2275,49 @@ public class SettingsNotificationController extends RecyclerViewController<Setti
           adapter.updateValuedSettingById(R.id.btn_ntgCallsDefaultCamera);
           return true;
         });
+    } else if (viewId == R.id.btn_ntgCallsVideoResolution) {
+      int current = Settings.instance().ntgCallsVideoResolution();
+      showSettings(new SettingsWrapBuilder(viewId)
+        .setRawItems(new ListItem[] {
+          new ListItem(
+            ListItem.TYPE_RADIO_OPTION,
+            R.id.btn_videoResolution1080p,
+            0,
+            getVideoResolutionName(Settings.VIDEO_RESOLUTION_1080P),
+            viewId,
+            current == Settings.VIDEO_RESOLUTION_1080P
+          ),
+          new ListItem(
+            ListItem.TYPE_RADIO_OPTION,
+            R.id.btn_videoResolution720p,
+            0,
+            getVideoResolutionName(Settings.VIDEO_RESOLUTION_720P),
+            viewId,
+            current == Settings.VIDEO_RESOLUTION_720P
+          ),
+          new ListItem(
+            ListItem.TYPE_RADIO_OPTION,
+            R.id.btn_videoResolution480p,
+            0,
+            getVideoResolutionName(Settings.VIDEO_RESOLUTION_480P),
+            viewId,
+            current == Settings.VIDEO_RESOLUTION_480P
+          )
+        })
+        .setIntDelegate((id, result) -> {
+          int selectedId = result.get(id);
+          int resolution;
+          if (selectedId == R.id.btn_videoResolution480p) {
+            resolution = Settings.VIDEO_RESOLUTION_480P;
+          } else if (selectedId == R.id.btn_videoResolution720p) {
+            resolution = Settings.VIDEO_RESOLUTION_720P;
+          } else {
+            resolution = Settings.VIDEO_RESOLUTION_1080P;
+          }
+          Settings.instance().setNtgCallsVideoResolution(resolution);
+          adapter.updateValuedSettingById(R.id.btn_ntgCallsVideoResolution);
+        })
+        .setAllowResize(false));
     } else if (viewId == R.id.btn_passcodeCalls) {
       if (!Passcode.instance().isEnabled()) {
         context.tooltipManager().builder(v).icon(R.drawable.baseline_lock_24)
@@ -2974,6 +3038,7 @@ public class SettingsNotificationController extends RecyclerViewController<Setti
       adapter.updateValuedSettingById(R.id.btn_passcodeCalls);
       adapter.updateValuedSettingById(R.id.btn_ntgCallsAskCamera);
       adapter.updateValuedSettingById(R.id.btn_ntgCallsDefaultCamera);
+      adapter.updateValuedSettingById(R.id.btn_ntgCallsVideoResolution);
       updateCallSettingsReset();
       CallProblems.refresh(tdlib);
     }

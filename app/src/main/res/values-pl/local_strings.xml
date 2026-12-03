@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Domyślny aparat</string>
   <string name="VoipFrontCamera">Przedni aparat</string>
   <string name="VoipBackCamera">Tylny aparat</string>
+  <string name="VoipVideoResolution">Rozdzielczość wideo</string>
   <string name="VoipSendMessage">Wyślij wiadomość</string>
 </resources>

@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Әдепкі камера</string>
   <string name="VoipFrontCamera">Алдыңғы камера</string>
   <string name="VoipBackCamera">Артқы камера</string>
+  <string name="VoipVideoResolution">Бейне ажыратымдылығы</string>
   <string name="VoipSendMessage">Хабарлама жіберу</string>
 </resources>

@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Kamera lalai</string>
   <string name="VoipFrontCamera">Kamera hadapan</string>
   <string name="VoipBackCamera">Kamera belakang</string>
+  <string name="VoipVideoResolution">Resolusi video</string>
   <string name="VoipSendMessage">Hantar mesej</string>
 </resources>

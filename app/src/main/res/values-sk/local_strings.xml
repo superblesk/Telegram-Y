@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Predvolená kamera</string>
   <string name="VoipFrontCamera">Predná kamera</string>
   <string name="VoipBackCamera">Zadná kamera</string>
+  <string name="VoipVideoResolution">Rozlíšenie videa</string>
   <string name="VoipSendMessage">Odoslať správu</string>
 </resources>

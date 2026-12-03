@@ -391,6 +391,10 @@
   <item type="id" name="btn_camera_rear" />
   <item type="id" name="btn_ntgCallsAskCamera" />
   <item type="id" name="btn_ntgCallsDefaultCamera" />
+  <item type="id" name="btn_ntgCallsVideoResolution" />
+  <item type="id" name="btn_videoResolution1080p" />
+  <item type="id" name="btn_videoResolution720p" />
+  <item type="id" name="btn_videoResolution480p" />
   <item type="id" name="btn_flip_camera" />
   <item type="id" name="btn_viewScheduled" />
   <item type="id" name="btn_takePhoto" />

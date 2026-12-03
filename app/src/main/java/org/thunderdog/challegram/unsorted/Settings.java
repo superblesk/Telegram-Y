@@ -228,6 +228,12 @@ public class Settings {
   private static final String KEY_EARPIECE_VIDEO_MODE = "settings_earpiece_video_mode";
   private static final String KEY_NTG_CALLS_ASK_CAMERA = "settings_ntg_calls_ask_camera";
   private static final String KEY_NTG_CALLS_DEFAULT_CAMERA_FRONT = "settings_ntg_calls_default_camera_front";
+  private static final String KEY_NTG_CALLS_VIDEO_RESOLUTION =
+    "settings_ntg_calls_video_resolution";
+
+  public static final int VIDEO_RESOLUTION_1080P = 1080;
+  public static final int VIDEO_RESOLUTION_720P = 720;
+  public static final int VIDEO_RESOLUTION_480P = 480;
   private static final String KEY_CALL_EMOJI_HINT_SHOWN = "settings_call_emoji_hint_shown";
   private static final String KEY_MAX_NIGHT_LUX = "night_lux_max";
   private static final String KEY_MAX_NIGHT_LUX_MULTIPLY = "night_lux_max_multiply";
@@ -6535,6 +6541,36 @@ public class Settings {
 
   public void setNtgCallsDefaultCameraFront (boolean front) {
     putBoolean(KEY_NTG_CALLS_DEFAULT_CAMERA_FRONT, front);
+  }
+
+  public int ntgCallsVideoResolution () {
+    return getInt(KEY_NTG_CALLS_VIDEO_RESOLUTION, VIDEO_RESOLUTION_1080P);
+  }
+
+  public void setNtgCallsVideoResolution (int resolution) {
+    putInt(KEY_NTG_CALLS_VIDEO_RESOLUTION, resolution);
+  }
+
+  public int ntgCallsVideoWidth () {
+    int resolution = ntgCallsVideoResolution();
+    if (resolution == VIDEO_RESOLUTION_480P) {
+      return 848;
+    }
+    if (resolution == VIDEO_RESOLUTION_720P) {
+      return 1280;
+    }
+    return 1920;
+  }
+
+  public int ntgCallsVideoHeight () {
+    int resolution = ntgCallsVideoResolution();
+    if (resolution == VIDEO_RESOLUTION_480P) {
+      return 480;
+    }
+    if (resolution == VIDEO_RESOLUTION_720P) {
+      return 720;
+    }
+    return 1080;
   }
 
   public boolean wasCallEmojiHintShown () {

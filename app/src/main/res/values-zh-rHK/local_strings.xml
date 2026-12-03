@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">預設攝影機</string>
   <string name="VoipFrontCamera">前置攝影機</string>
   <string name="VoipBackCamera">後置攝影機</string>
+  <string name="VoipVideoResolution">影片解析度</string>
   <string name="VoipSendMessage">傳送訊息</string>
 </resources>

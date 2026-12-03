@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Camera mặc định</string>
   <string name="VoipFrontCamera">Camera trước</string>
   <string name="VoipBackCamera">Camera sau</string>
+  <string name="VoipVideoResolution">Độ phân giải video</string>
   <string name="VoipSendMessage">Gửi tin nhắn</string>
 </resources>

@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">기본 카메라</string>
   <string name="VoipFrontCamera">전면 카메라</string>
   <string name="VoipBackCamera">후면 카메라</string>
+  <string name="VoipVideoResolution">비디오 해상도</string>
   <string name="VoipSendMessage">메시지 보내기</string>
 </resources>

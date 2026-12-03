@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Câmera padrão</string>
   <string name="VoipFrontCamera">Câmera frontal</string>
   <string name="VoipBackCamera">Câmera traseira</string>
+  <string name="VoipVideoResolution">Resolução de vídeo</string>
   <string name="VoipSendMessage">Enviar mensagem</string>
 </resources>

@@ -36,6 +36,7 @@ import io.github.pytgcalls.BuildConfig;
 import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.unsorted.AppContext;
+import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.voip.ConnectionStateListener;
 import org.thunderdog.challegram.voip.NetworkStats;
 import org.thunderdog.challegram.voip.VoIPInstance;
@@ -53,8 +54,6 @@ public class NTgCallsInterface implements CallInterface {
   private static final long CALL_ID = 0;
   private final NTgCalls ntgcalls;
   private final @Nullable AudioDescription micDescription;
-  private static final int CAPTURE_WIDTH = 1920;
-  private static final int CAPTURE_HEIGHT = 1080;
   private static final int AUTO_DETECT = -1;
   private final Tdlib tdlib;
   private final TdApi.Call call;
@@ -349,10 +348,11 @@ public class NTgCallsInterface implements CallInterface {
       Log.w(Log.TAG_VOIP, "No camera available for the call");
       return null;
     }
+    Settings settings = Settings.instance();
     return new VideoDescription(
       MediaSource.DEVICE,
-      CAPTURE_WIDTH,
-      CAPTURE_HEIGHT,
+      settings.ntgCallsVideoWidth(),
+      settings.ntgCallsVideoHeight(),
       30,
       cameraId,
       true

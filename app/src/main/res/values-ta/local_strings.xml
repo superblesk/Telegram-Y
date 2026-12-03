@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">இயல்புநிலை கேமரா</string>
   <string name="VoipFrontCamera">முன் கேமரா</string>
   <string name="VoipBackCamera">பின் கேமரா</string>
+  <string name="VoipVideoResolution">வீடியோ தெளிவுத்திறன்</string>
   <string name="VoipSendMessage">செய்தி அனுப்பு</string>
 </resources>

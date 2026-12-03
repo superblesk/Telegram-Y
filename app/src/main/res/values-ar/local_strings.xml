@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">الكاميرا الافتراضية</string>
   <string name="VoipFrontCamera">الكاميرا الأمامية</string>
   <string name="VoipBackCamera">الكاميرا الخلفية</string>
+  <string name="VoipVideoResolution">دقة الفيديو</string>
   <string name="VoipSendMessage">إرسال رسالة</string>
 </resources>

@@ -1875,6 +1875,7 @@
   <string name="VoipDefaultCamera">Default camera</string>
   <string name="VoipFrontCamera">Front camera</string>
   <string name="VoipBackCamera">Back camera</string>
+  <string name="VoipVideoResolution">Video resolution</string>
   <string name="VoipSendMessage">Send message</string>
   <string name="NightMode">Night Mode</string>
   <string name="Proxy">Proxy</string>

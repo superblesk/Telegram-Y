@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Oletuskamera</string>
   <string name="VoipFrontCamera">Etukamera</string>
   <string name="VoipBackCamera">Takakamera</string>
+  <string name="VoipVideoResolution">Videon tarkkuus</string>
   <string name="VoipSendMessage">Lähetä viesti</string>
 </resources>

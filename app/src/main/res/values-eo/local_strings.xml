@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Defaŭlta kamerao</string>
   <string name="VoipFrontCamera">Antaŭa kamerao</string>
   <string name="VoipBackCamera">Malantaŭa kamerao</string>
+  <string name="VoipVideoResolution">Videodistingivo</string>
   <string name="VoipSendMessage">Sendi mesaĝon</string>
 </resources>

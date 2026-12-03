@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Cameră implicită</string>
   <string name="VoipFrontCamera">Cameră frontală</string>
   <string name="VoipBackCamera">Cameră principală</string>
+  <string name="VoipVideoResolution">Rezoluție video</string>
   <string name="VoipSendMessage">Trimite mesaj</string>
 </resources>

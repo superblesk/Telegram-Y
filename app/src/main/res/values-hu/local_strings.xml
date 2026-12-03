@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Alapértelmezett kamera</string>
   <string name="VoipFrontCamera">Előlapi kamera</string>
   <string name="VoipBackCamera">Hátlapi kamera</string>
+  <string name="VoipVideoResolution">Videó felbontása</string>
   <string name="VoipSendMessage">Üzenet küldése</string>
 </resources>

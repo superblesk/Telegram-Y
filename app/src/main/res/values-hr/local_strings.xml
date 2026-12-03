@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Zadana kamera</string>
   <string name="VoipFrontCamera">Prednja kamera</string>
   <string name="VoipBackCamera">Stražnja kamera</string>
+  <string name="VoipVideoResolution">Rezolucija videa</string>
   <string name="VoipSendMessage">Pošalji poruku</string>
 </resources>

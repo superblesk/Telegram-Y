@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Varsayılan kamera</string>
   <string name="VoipFrontCamera">Ön kamera</string>
   <string name="VoipBackCamera">Arka kamera</string>
+  <string name="VoipVideoResolution">Video çözünürlüğü</string>
   <string name="VoipSendMessage">Mesaj gönder</string>
 </resources>

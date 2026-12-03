@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Камера па змаўчанні</string>
   <string name="VoipFrontCamera">Франтальная камера</string>
   <string name="VoipBackCamera">Задняя камера</string>
+  <string name="VoipVideoResolution">Разрозненне відэа</string>
   <string name="VoipSendMessage">Адправіць паведамленне</string>
 </resources>

@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">Standardkamera</string>
   <string name="VoipFrontCamera">Frontkamera</string>
   <string name="VoipBackCamera">Rückkamera</string>
+  <string name="VoipVideoResolution">Videoauflösung</string>
   <string name="VoipSendMessage">Nachricht senden</string>
 </resources>

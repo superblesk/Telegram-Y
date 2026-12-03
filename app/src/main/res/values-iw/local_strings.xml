@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">מצלמת ברירת מחדל</string>
   <string name="VoipFrontCamera">מצלמה קדמית</string>
   <string name="VoipBackCamera">מצלמה אחורית</string>
+  <string name="VoipVideoResolution">רזולוציית וידאו</string>
   <string name="VoipSendMessage">שלח הודעה</string>
 </resources>

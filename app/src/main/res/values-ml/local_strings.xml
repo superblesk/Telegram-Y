@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">ഡിഫോൾട്ട് ക്യാമറ</string>
   <string name="VoipFrontCamera">മുൻ ക്യാമറ</string>
   <string name="VoipBackCamera">പിൻ ക്യാമറ</string>
+  <string name="VoipVideoResolution">വീഡിയോ റെസല്യൂഷൻ</string>
   <string name="VoipSendMessage">സന്ദേശം അയയ്ക്കുക</string>
 </resources>

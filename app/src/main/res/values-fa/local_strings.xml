@@ -11,5 +11,6 @@
   <string name="VoipDefaultCamera">دوربین پیش‌فرض</string>
   <string name="VoipFrontCamera">دوربین جلو</string>
   <string name="VoipBackCamera">دوربین عقب</string>
+  <string name="VoipVideoResolution">کیفیت ویدیو</string>
   <string name="VoipSendMessage">ارسال پیام</string>
 </resources>
