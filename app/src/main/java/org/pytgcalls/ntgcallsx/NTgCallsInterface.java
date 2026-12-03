@@ -58,6 +58,8 @@ public class NTgCallsInterface implements CallInterface {
   private static final int AUTO_DETECT = -1;
   private final Tdlib tdlib;
   private final TdApi.Call call;
+  private final List<DeviceInfo> cachedCameras;
+  private final List<DeviceInfo> cachedScreens;
   private final Object captureLock = new Object();
   private @Nullable VideoDescription activeCamera;
   private @Nullable VideoDescription activeScreen;
@@ -71,16 +73,29 @@ public class NTgCallsInterface implements CallInterface {
   private static final SignalingDataCallback NO_OP_SIGNALING = (callId, data) -> { };
   private static final ConnectionChangeCallback NO_OP_CONNECTION = (callId, state) -> { };
 
-  public NTgCallsInterface (Tdlib tdlib, TdApi.Call call, TdApi.CallStateReady state, ConnectionStateListener listener, boolean forceTcp) throws ConnectionException, FileNotFoundException {
+  public NTgCallsInterface (
+    Tdlib tdlib,
+    TdApi.Call call,
+    TdApi.CallStateReady state,
+    ConnectionStateListener listener,
+    boolean forceTcp,
+    boolean initialCameraEnabled,
+    boolean initialCameraFront
+  ) throws ConnectionException, FileNotFoundException {
     this.tdlib = tdlib;
     this.call = call;
-    if (ContextCompat.checkSelfPermission(AppContext.get(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+    if (ContextCompat.checkSelfPermission(
+      AppContext.get(),
+      Manifest.permission.RECORD_AUDIO
+    ) != PackageManager.PERMISSION_GRANTED) {
       throw new SecurityException("No microphone permission");
     }
     MediaDevices devices = NTgCalls.getMediaDevices();
     if (devices.microphone.isEmpty() || devices.speaker.isEmpty()) {
       throw new IllegalStateException("No audio devices available");
     }
+    cachedCameras = devices.camera;
+    cachedScreens = devices.screen;
     ntgcalls = new NTgCalls();
     ntgcalls.onSignalingData((callId, data) -> {
       if (!destroying) {
@@ -118,18 +133,49 @@ public class NTgCallsInterface implements CallInterface {
       devices.microphone.get(0).metadata,
       true
     );
+    if (initialCameraEnabled) {
+      activeCamera = createCameraDescription(initialCameraFront);
+    }
     ntgcalls.createP2pCall(CALL_ID);
     try {
-      ntgcalls.setStreamSources(
-        CALL_ID,
-        StreamMode.CAPTURE,
-        new MediaDescription(
-          micDescription,
-          null,
-          null,
-          null
-        )
-      );
+      if (activeCamera != null) {
+        try {
+          ntgcalls.setStreamSources(
+            CALL_ID,
+            StreamMode.CAPTURE,
+            new MediaDescription(
+              micDescription,
+              null,
+              activeCamera,
+              null
+            )
+          );
+        } catch (Throwable cameraError) {
+          Log.w(Log.TAG_VOIP, "Failed to start initial camera, falling back to audio", cameraError);
+          activeCamera = null;
+          ntgcalls.setStreamSources(
+            CALL_ID,
+            StreamMode.CAPTURE,
+            new MediaDescription(
+              micDescription,
+              null,
+              null,
+              null
+            )
+          );
+        }
+      } else {
+        ntgcalls.setStreamSources(
+          CALL_ID,
+          StreamMode.CAPTURE,
+          new MediaDescription(
+            micDescription,
+            null,
+            null,
+            null
+          )
+        );
+      }
       VideoDescription remoteVideoDescription = new VideoDescription(
         MediaSource.EXTERNAL,
         AUTO_DETECT,
@@ -287,32 +333,48 @@ public class NTgCallsInterface implements CallInterface {
     );
   }
 
+  private @Nullable VideoDescription createCameraDescription (boolean front) {
+    if (ContextCompat.checkSelfPermission(
+      AppContext.get(),
+      Manifest.permission.CAMERA
+    ) != PackageManager.PERMISSION_GRANTED) {
+      Log.w(Log.TAG_VOIP, "No camera permission, ignoring camera request");
+      return null;
+    }
+    List<DeviceInfo> cameras = cachedCameras.isEmpty()
+      ? NTgCalls.getMediaDevices().camera
+      : cachedCameras;
+    String cameraId = findCameraId(cameras, front);
+    if (cameraId == null) {
+      Log.w(Log.TAG_VOIP, "No camera available for the call");
+      return null;
+    }
+    return new VideoDescription(
+      MediaSource.DEVICE,
+      CAPTURE_WIDTH,
+      CAPTURE_HEIGHT,
+      30,
+      cameraId,
+      true
+    );
+  }
+
+  public boolean hasActiveCamera () {
+    synchronized (captureLock) {
+      return activeCamera != null;
+    }
+  }
+
   @Override
   public boolean setCameraEnabled (boolean enabled, boolean front) {
     synchronized (captureLock) {
       try {
         if (enabled) {
-          if (ContextCompat.checkSelfPermission(
-            AppContext.get(),
-            Manifest.permission.CAMERA
-          ) != PackageManager.PERMISSION_GRANTED) {
-            Log.w(Log.TAG_VOIP, "No camera permission, ignoring camera request");
+          VideoDescription camera = createCameraDescription(front);
+          if (camera == null) {
             return false;
           }
-          var cameras = NTgCalls.getMediaDevices().camera;
-          String cameraId = findCameraId(cameras, front);
-          if (cameraId == null) {
-            Log.w(Log.TAG_VOIP, "No camera available for the call");
-            return false;
-          }
-          activeCamera = new VideoDescription(
-            MediaSource.DEVICE,
-            CAPTURE_WIDTH,
-            CAPTURE_HEIGHT,
-            30,
-            cameraId,
-            true
-          );
+          activeCamera = camera;
         } else {
           activeCamera = null;
         }
@@ -334,7 +396,9 @@ public class NTgCallsInterface implements CallInterface {
       try {
         if (enabled) {
           var size = getScreenCaptureSize();
-          var screens = NTgCalls.getMediaDevices().screen;
+          List<DeviceInfo> screens = cachedScreens.isEmpty()
+            ? NTgCalls.getMediaDevices().screen
+            : cachedScreens;
           if (screens.isEmpty()) {
             Log.w(Log.TAG_VOIP, "No screen capture source available");
             return false;

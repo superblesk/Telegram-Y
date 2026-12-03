@@ -109,8 +109,8 @@ import org.thunderdog.challegram.voip.gui.VoIPFeedbackActivity;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.List;
-import java.util.concurrent.Executors;
 
 import me.vkryl.core.StringUtils;
 import me.vkryl.core.lambda.Filter;
@@ -228,6 +228,7 @@ public class TGCallService extends Service implements
     if (this.tdlib != tdlib || callId != callId()) {
       if (this.call != null) {
         this.tdlib.cache().unsubscribeFromCallUpdates(call.id, this);
+        unsubscribeSignaling();
         UI.removeStateListener(this);
       }
       this.tdlib = tdlib;
@@ -236,6 +237,7 @@ public class TGCallService extends Service implements
       this.user = call != null ? tdlib.cache().user(call.userId) : null;
       if (call != null) {
         tdlib.cache().subscribeToCallUpdates(call.id, this);
+        subscribeSignaling(tdlib, call.id);
         UI.addStateListener(this);
       }
       /*if (controller != null) {
@@ -247,7 +249,53 @@ public class TGCallService extends Service implements
   private SoundPoolMap soundPoolMap;
   private @Nullable CallInterface tgcalls;
   private @Nullable PrivateCallListener callListener;
+  private static final int MAX_PENDING_SIGNALING_PACKETS = 64;
+  private final Object signalingLock = new Object();
+  private final ArrayDeque<byte[]> pendingSignalingData = new ArrayDeque<>();
+  private @Nullable Tdlib signalingTdlib;
+  private int signalingCallId;
+  private boolean signalingReady;
   private PowerManager.WakeLock cpuWakelock;
+
+  private void subscribeSignaling (Tdlib targetTdlib, int targetCallId) {
+    unsubscribeSignaling();
+    signalingTdlib = targetTdlib;
+    signalingCallId = targetCallId;
+    callListener = new PrivateCallListener() {
+      @Override
+      public void onNewCallSignalingDataArrived (int callId, byte[] data) {
+        if (data == null || callId != targetCallId) {
+          return;
+        }
+        CallInterface current;
+        synchronized (signalingLock) {
+          if (!signalingReady || tgcalls == null) {
+            if (pendingSignalingData.size() >= MAX_PENDING_SIGNALING_PACKETS) {
+              pendingSignalingData.pollFirst();
+            }
+            pendingSignalingData.addLast(data);
+            return;
+          }
+          current = tgcalls;
+        }
+        current.handleIncomingSignalingData(data);
+      }
+    };
+    targetTdlib.listeners().subscribeToCallUpdates(targetCallId, callListener);
+  }
+
+  private void unsubscribeSignaling () {
+    if (callListener != null && signalingTdlib != null && signalingCallId != 0) {
+      signalingTdlib.listeners().unsubscribeFromCallUpdates(signalingCallId, callListener);
+    }
+    callListener = null;
+    signalingTdlib = null;
+    signalingCallId = 0;
+    synchronized (signalingLock) {
+      signalingReady = false;
+      pendingSignalingData.clear();
+    }
+  }
   private BluetoothAdapter btAdapter;
 
   private boolean isProximityNear, isHeadsetPlugged;
@@ -431,6 +479,9 @@ public class TGCallService extends Service implements
         boolean newlyPlugged = !wasPlugged && plugged;
         boolean newlyUnplugged = wasPlugged && !plugged;
         isHeadsetPlugged = plugged;
+        if (newlyPlugged || newlyUnplugged) {
+          audioModeDirty = true;
+        }
         if (isHeadsetPlugged && proximityWakelock != null && proximityWakelock.isHeld()) {
           proximityWakelock.release();
         }
@@ -619,9 +670,14 @@ public class TGCallService extends Service implements
 
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (communicationDeviceChangedListener == null) {
-          communicationDeviceChangedListener = (AudioManager.OnCommunicationDeviceChangedListener) device -> UI.post(this::notifyAudioSettingsChanged);
+          communicationDeviceChangedListener =
+            (AudioManager.OnCommunicationDeviceChangedListener) device ->
+              notifyAudioSettingsChanged();
         }
-        am.addOnCommunicationDeviceChangedListener(Executors.newSingleThreadExecutor(), (AudioManager.OnCommunicationDeviceChangedListener) communicationDeviceChangedListener);
+        am.addOnCommunicationDeviceChangedListener(
+          ContextCompat.getMainExecutor(this),
+          (AudioManager.OnCommunicationDeviceChangedListener) communicationDeviceChangedListener
+        );
         notifyAudioSettingsChanged();
       } else {
         isHeadsetPlugged = isWiredHeadsetPresent(am);
@@ -820,10 +876,26 @@ public class TGCallService extends Service implements
   }
 
   private int lastAudioMode;
+  private int appliedAudioMode = -1;
+  private boolean audioModeDirty = true;
+  private boolean lastMicMuted;
+  private boolean micStateApplied;
 
   private void setAudioMode (int mode) {
-    Log.d(Log.TAG_VOIP, "setAudioMode: %s", mode == CallSettings.SPEAKER_MODE_BLUETOOTH ? "SPEAKER_MODE_BLUETOOTH" : mode == CallSettings.SPEAKER_MODE_EARPIECE ? "SPEAKER_MODE_NONE" : mode == CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT ? "SPEAKER_MODE_SPEAKER_DEFAULT" : Integer.toString(mode));
     lastAudioMode = mode;
+    if (!audioModeDirty && appliedAudioMode == mode) {
+      return;
+    }
+    appliedAudioMode = mode;
+    audioModeDirty = false;
+    Log.d(
+      Log.TAG_VOIP,
+      "setAudioMode: %s",
+      mode == CallSettings.SPEAKER_MODE_BLUETOOTH ? "SPEAKER_MODE_BLUETOOTH" :
+        mode == CallSettings.SPEAKER_MODE_EARPIECE ? "SPEAKER_MODE_NONE" :
+          mode == CallSettings.SPEAKER_MODE_SPEAKER_DEFAULT ? "SPEAKER_MODE_SPEAKER_DEFAULT" :
+            Integer.toString(mode)
+    );
     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       android.media.AudioDeviceInfo selectedAudioDevice = null;
@@ -976,7 +1048,12 @@ public class TGCallService extends Service implements
       proximityWakelock.release();
     }
     if (tgcalls != null && settings != null) {
-      tgcalls.setMicDisabled(settings.isMicMuted());
+      boolean micMuted = settings.isMicMuted();
+      if (!micStateApplied || lastMicMuted != micMuted) {
+        micStateApplied = true;
+        lastMicMuted = micMuted;
+        tgcalls.setMicDisabled(micMuted);
+      }
       if (settings.isCameraSharing() != lastCameraStatus || settings.isCameraFrontFacing() != lastCameraFrontFacing) {
         boolean cameraStatusChanged = settings.isCameraSharing() != lastCameraStatus;
         lastCameraStatus = settings.isCameraSharing();
@@ -1182,6 +1259,7 @@ public class TGCallService extends Service implements
       Log.i(Log.TAG_VOIP, "Configuring device for call...");
 
       am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+      audioModeDirty = true;
       amChangeCounter++;
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 
@@ -1207,6 +1285,7 @@ public class TGCallService extends Service implements
       Log.i(Log.TAG_VOIP, "Unconfiguring device from call...");
 
       am.setMode(AudioManager.MODE_NORMAL);
+      audioModeDirty = true;
       // Audio focus changed in the onDestroy
 
       SensorManager sm = (SensorManager) getSystemService(SENSOR_SERVICE);
@@ -1722,6 +1801,7 @@ public class TGCallService extends Service implements
     stopRinging();
     tdlib.context().calls().continueCallWithoutService(tdlib, call);
     tdlib.cache().unsubscribeFromCallUpdates(call.id, this);
+    unsubscribeSignaling();
     setCall(null);
     stopSelf();
   }
@@ -2117,6 +2197,7 @@ public class TGCallService extends Service implements
   private void updateBluetoothHeadsetState (boolean isConnected) {
     if (this.isBtHeadsetConnected != isConnected) {
       this.isBtHeadsetConnected = isConnected;
+      audioModeDirty = true;
       AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         if (isConnected) {
@@ -2197,6 +2278,9 @@ public class TGCallService extends Service implements
 
     boolean newlyConnectedBt = !prevBt && isBtHeadsetConnected;
     boolean newlyConnectedWired = !prevWired && isHeadsetPlugged;
+    if (prevBt != isBtHeadsetConnected || prevWired != isHeadsetPlugged) {
+      audioModeDirty = true;
+    }
     boolean shouldPrioritizeHeadset = (!initializedAudioPriority && isAnyHeadsetConnected()) ||
       newlyConnectedBt || newlyConnectedWired;
     initializedAudioPriority = true;
@@ -2365,16 +2449,22 @@ public class TGCallService extends Service implements
   private CharSequence lastDebugLog;
 
   private void releaseTgCalls (@Nullable Tdlib tdlib, @Nullable TdApi.Call call) {
-    if (tgcalls != null) {
+    CallInterface oldTgCalls;
+    synchronized (signalingLock) {
+      signalingReady = false;
+      oldTgCalls = tgcalls;
+      tgcalls = null;
+      pendingSignalingData.clear();
+    }
+    if (oldTgCalls != null) {
       if (call == null) {
-        call = tgcalls.getCall();
+        call = oldTgCalls.getCall();
       }
       if (tdlib == null) {
-        tdlib = tgcalls.tdlib();
+        tdlib = oldTgCalls.tdlib();
       }
-      lastDebugLog = tgcalls.collectDebugLog();
-      tgcalls.performDestroy();
-      tgcalls = null;
+      lastDebugLog = oldTgCalls.collectDebugLog();
+      oldTgCalls.performDestroy();
     }
     postponedCallSettings = null;
     lastCameraStatus = false;
@@ -2382,15 +2472,16 @@ public class TGCallService extends Service implements
     lastScreenSharing = false;
     lastAnyVideoActive = false;
     initializedAudioPriority = false;
+    appliedAudioMode = -1;
+    audioModeDirty = true;
+    lastMicMuted = false;
+    micStateApplied = false;
     remoteCameraStatus = StreamStatus.IDLING;
     remoteScreenStatus = StreamStatus.IDLING;
     remoteVideoFrameReceived = false;
     uiFrameCallback = null;
     uiRemoteSourceCallback = null;
-    if (callListener != null && tdlib != null && call != null) {
-      tdlib.listeners().unsubscribeFromCallUpdates(call.id, callListener);
-      callListener = null;
-    }
+    unsubscribeSignaling();
     callInitialized = false; // FIXME?
   }
 
@@ -2444,20 +2535,70 @@ public class TGCallService extends Service implements
     };
     try {
       if (tgcalls == null) {
-        tgcalls = new NTgCallsInterface(tdlib, call, state, stateListener, forceTcp);
-        tgcalls.setRemoteSourceChangeCallback(this::handleRemoteSourceChanged);
-        tgcalls.setStreamEndCallback(
+        CallSettings cachedSettings = tdlib.cache().getCallSettings(call.id);
+        boolean initialCameraEnabled = cachedSettings != null && cachedSettings.isCameraSharing();
+        boolean initialCameraFront = cachedSettings == null || cachedSettings.isCameraFrontFacing();
+        if (initialCameraEnabled) {
+          lastCameraStatus = true;
+          lastCameraFrontFacing = initialCameraFront;
+          if (ongoingCallNotification != null) {
+            startForegroundOrUpdate(
+              TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION,
+              ongoingCallNotification,
+              true
+            );
+          }
+        }
+        if (callListener == null) {
+          subscribeSignaling(tdlib, call.id);
+        }
+        NTgCallsInterface created = new NTgCallsInterface(
+          tdlib,
+          call,
+          state,
+          stateListener,
+          forceTcp,
+          initialCameraEnabled,
+          initialCameraFront
+        );
+        boolean actualCameraActive = created.hasActiveCamera();
+        lastCameraStatus = actualCameraActive;
+        lastCameraFrontFacing = initialCameraFront;
+        if (initialCameraEnabled && !actualCameraActive) {
+          if (ongoingCallNotification != null) {
+            startForegroundOrUpdate(
+              TdlibNotificationManager.ID_FOREGROUND_ONGOING_CALL_NOTIFICATION,
+              ongoingCallNotification,
+              true
+            );
+          }
+          final int currentCallId = call.id;
+          UI.post(() -> {
+            if (!isDestroyed && this.call != null && this.call.id == currentCallId) {
+              cachedSettings.setCameraSharing(false);
+              if (!cachedSettings.isScreenSharing()) {
+                cachedSettings.setLocalCameraState(VoIPFloatingLayout.STATE_GONE);
+              }
+            }
+          });
+        }
+        created.setRemoteSourceChangeCallback(this::handleRemoteSourceChanged);
+        created.setStreamEndCallback(
           (chatId, streamType, device) -> handleLocalStreamEnded(device)
         );
-        tgcalls.setFrameCallback(this::handleFrames);
-        this.callListener = new PrivateCallListener() {
-          @Override
-          public void onNewCallSignalingDataArrived (int callId, byte[] data) {
-            if (tgcalls != null) tgcalls.handleIncomingSignalingData(data);
+        created.setFrameCallback(this::handleFrames);
+        while (true) {
+          byte[] nextSignalingData;
+          synchronized (signalingLock) {
+            if (pendingSignalingData.isEmpty()) {
+              tgcalls = created;
+              signalingReady = true;
+              break;
+            }
+            nextSignalingData = pendingSignalingData.pollFirst();
           }
-        };
-        tdlib.listeners().subscribeToCallUpdates(call.id, callListener);
-        CallSettings cachedSettings = tdlib.cache().getCallSettings(call.id);
+          created.handleIncomingSignalingData(nextSignalingData);
+        }
         if (cachedSettings != null) {
           // MediaProjection consent cannot survive a service restart.
           if (cachedSettings.isScreenSharing()) {
@@ -2476,6 +2617,7 @@ public class TGCallService extends Service implements
         }
       }
     } catch (Throwable e) {
+      lastCameraStatus = false;
       Log.e(Log.TAG_VOIP, "Error creating call", e);
       hangUp();
     }

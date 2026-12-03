@@ -104,6 +104,7 @@ import org.webrtc.TextureViewRenderer;
 import org.webrtc.VideoFrame;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -1566,24 +1567,39 @@ public class CallController extends ViewController<CallController.Arguments> imp
     currentUserCameraFloatingLayout.setTag(state);
   }
 
-  private static void copyPlane (
-    byte[] src,
-    int srcOffset,
-    int width,
-    int height,
-    ByteBuffer dst,
-    int dstStride
-  ) {
-    dst.clear();
-    if (dstStride == width) {
-      dst.put(src, srcOffset, width * height);
-    } else {
-      for (int row = 0; row < height; row++) {
-        dst.position(row * dstStride);
-        dst.put(src, srcOffset + row * width, width);
+  private static final int MAX_POOLED_FRAME_BUFFERS = 4;
+  private final Object frameBufferPoolLock = new Object();
+  private final ArrayDeque<ByteBuffer> frameBufferPool = new ArrayDeque<>();
+
+  private ByteBuffer acquireDirectFrameBuffer (int requiredSize) {
+    synchronized (frameBufferPoolLock) {
+      while (!frameBufferPool.isEmpty()) {
+        ByteBuffer candidate = frameBufferPool.pollFirst();
+        if (candidate.capacity() >= requiredSize) {
+          candidate.clear();
+          return candidate;
+        }
       }
     }
-    dst.rewind();
+    return ByteBuffer.allocateDirect(requiredSize);
+  }
+
+  private void releaseDirectFrameBuffer (ByteBuffer buffer) {
+    if (buffer == null || isDestroyed()) {
+      return;
+    }
+    synchronized (frameBufferPoolLock) {
+      if (frameBufferPool.size() < MAX_POOLED_FRAME_BUFFERS) {
+        buffer.clear();
+        frameBufferPool.addLast(buffer);
+      }
+    }
+  }
+
+  private void clearDirectFrameBufferPool () {
+    synchronized (frameBufferPoolLock) {
+      frameBufferPool.clear();
+    }
   }
 
   private void setupVideoFrameListeners (TGCallService service) {
@@ -1592,7 +1608,10 @@ public class CallController extends ViewController<CallController.Arguments> imp
     }
     boundVideoService = service;
     service.setFrameCallback((chatId, streamMode, streamDevice, frameList) -> {
-      if (isDestroyed() || frameList == null || frameList.isEmpty()) {
+      if (isDestroyed() ||
+        UI.getUiState() != UI.State.RESUMED ||
+        frameList == null ||
+        frameList.isEmpty()) {
         return;
       }
       if (streamDevice != StreamDevice.CAMERA && streamDevice != StreamDevice.SCREEN) {
@@ -1609,36 +1628,55 @@ public class CallController extends ViewController<CallController.Arguments> imp
         return;
       }
       var rawFrame = frameList.get(0);
+      if (rawFrame == null || rawFrame.data == null || rawFrame.frame_data == null) {
+        return;
+      }
       int width = rawFrame.frame_data.width;
       int height = rawFrame.frame_data.height;
-      if (rawFrame.data == null || width <= 0 || height <= 0) {
+      if (width <= 0 || height <= 0) {
         return;
       }
       int ySize = width * height;
       int chromaWidth = (width + 1) / 2;
       int chromaHeight = (height + 1) / 2;
       int uvSize = chromaWidth * chromaHeight;
-      if (rawFrame.data.length < ySize + uvSize * 2) {
+      int totalSize = ySize + uvSize * 2;
+      if (rawFrame.data.length < totalSize) {
         return;
       }
-      var i420Buffer = JavaI420Buffer.allocate(width, height);
-      copyPlane(rawFrame.data, 0, width, height, i420Buffer.getDataY(), i420Buffer.getStrideY());
-      copyPlane(
-        rawFrame.data,
-        ySize,
-        chromaWidth,
-        chromaHeight,
-        i420Buffer.getDataU(),
-        i420Buffer.getStrideU()
-      );
-      copyPlane(
-        rawFrame.data,
-        ySize + uvSize,
-        chromaWidth,
-        chromaHeight,
-        i420Buffer.getDataV(),
-        i420Buffer.getStrideV()
-      );
+      ByteBuffer frameBuf = acquireDirectFrameBuffer(totalSize);
+      frameBuf.limit(totalSize);
+      frameBuf.put(rawFrame.data, 0, totalSize);
+
+      frameBuf.position(0);
+      frameBuf.limit(ySize);
+      ByteBuffer dataY = frameBuf.slice();
+
+      frameBuf.position(ySize);
+      frameBuf.limit(ySize + uvSize);
+      ByteBuffer dataU = frameBuf.slice();
+
+      frameBuf.position(ySize + uvSize);
+      frameBuf.limit(totalSize);
+      ByteBuffer dataV = frameBuf.slice();
+
+      JavaI420Buffer i420Buffer;
+      try {
+        i420Buffer = JavaI420Buffer.wrap(
+          width,
+          height,
+          dataY,
+          width,
+          dataU,
+          chromaWidth,
+          dataV,
+          chromaWidth,
+          () -> releaseDirectFrameBuffer(frameBuf)
+        );
+      } catch (Throwable t) {
+        releaseDirectFrameBuffer(frameBuf);
+        throw t;
+      }
       int rotation = 0;
       switch (rawFrame.frame_data.rotation) {
         case VIDEO_ROTATION_90 -> rotation = 90;
@@ -2248,6 +2286,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
       boundVideoService.clearUiVideoCallbacks();
       boundVideoService = null;
     }
+    clearDirectFrameBufferPool();
     if (currentUserTextureView != null) {
       currentUserTextureView.stopCapturing();
     }
@@ -2314,6 +2353,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     if (service != null) {
       service.clearUiVideoCallbacks();
     }
+    clearDirectFrameBufferPool();
     if (currentUserTextureView != null) {
       currentUserTextureView.stopCapturing();
     }
