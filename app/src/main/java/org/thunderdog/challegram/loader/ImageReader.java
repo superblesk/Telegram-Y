@@ -33,6 +33,7 @@ import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.N;
 import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.config.Config;
+import org.thunderdog.challegram.filegen.PdfThumbnailRenderer;
 import org.thunderdog.challegram.filegen.TdlibFileGenerationManager;
 import org.thunderdog.challegram.loader.gif.GifFile;
 import org.thunderdog.challegram.loader.svg.SvgRender;
@@ -82,7 +83,13 @@ public class ImageReader {
 
   @SuppressWarnings (value={"SpellCheckingInspection", "deprecation"})
   public void readImage (final ImageActor actor, final ImageFile file, final String path, final Listener listener) {
-    ImageReaderThread thread = file.getBytes() != null ? memThread : file instanceof ImageVideoThumbFile || file instanceof ImageMp3File || (file instanceof ImageGalleryFile && ((ImageGalleryFile) file).isVideo()) ? videoThread : imageThread;
+    ImageReaderThread thread =
+      file.getBytes() != null ? memThread :
+      file instanceof ImageVideoThumbFile ||
+      file instanceof ImageMp3File ||
+      file instanceof ImagePdfThumbFile ||
+      (file instanceof ImageGalleryFile && ((ImageGalleryFile) file).isVideo()) ? videoThread :
+      imageThread;
 
     if (Thread.currentThread() != thread) {
       thread.readImage(actor, file, path, listener);
@@ -111,6 +118,11 @@ public class ImageReader {
 
     if (file instanceof ImageVideoThumbFile) {
       readVideoThumb((ImageVideoThumbFile) file, listener);
+      return;
+    }
+
+    if (file instanceof ImagePdfThumbFile) {
+      readPdfThumb((ImagePdfThumbFile) file, listener);
       return;
     }
 
@@ -516,6 +528,20 @@ public class ImageReader {
       bitmap = cropSquare(bitmap);
     }
 
+    listener.onImageLoaded(bitmap != null, bitmap);
+  }
+
+  private void readPdfThumb (ImagePdfThumbFile file, Listener listener) {
+    Bitmap bitmap = null;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      int resolution = file.getSize() > 0 ?
+        file.getSize() :
+        TdlibFileGenerationManager.BIG_THUMB_RESOLUTION;
+      bitmap = PdfThumbnailRenderer.render(file.getFilePath(), resolution);
+      if (bitmap != null && file.needDecodeSquare()) {
+        bitmap = cropSquare(bitmap);
+      }
+    }
     listener.onImageLoaded(bitmap != null, bitmap);
   }
 

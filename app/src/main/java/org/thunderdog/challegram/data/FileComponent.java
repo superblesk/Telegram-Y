@@ -16,6 +16,7 @@ package org.thunderdog.challegram.data;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -36,6 +37,7 @@ import org.thunderdog.challegram.loader.DoubleImageReceiver;
 import org.thunderdog.challegram.loader.ImageFile;
 import org.thunderdog.challegram.loader.ImageFileLocal;
 import org.thunderdog.challegram.loader.ImageMp3File;
+import org.thunderdog.challegram.loader.ImagePdfThumbFile;
 import org.thunderdog.challegram.loader.ImageReceiver;
 import org.thunderdog.challegram.loader.ImageVideoThumbFile;
 import org.thunderdog.challegram.loader.Receiver;
@@ -139,6 +141,14 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
       preview.setDecodeSquare(true);
       preview.setSize(Screen.dp(80f, 3f));
       preview.setScaleType(ImageFile.CENTER_CROP);
+    } else if (
+      doc.thumbnail == null &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+      TD.isFileLoaded(doc.document) &&
+      isPdfDocument(doc)
+    ) {
+      hasPreview = true;
+      preview = createFullPreview(new ImagePdfThumbFile(context.tdlib(), doc.document), doc.mimeType);
     } else if (doc.thumbnail != null) {
       hasPreview = true;
 
@@ -166,8 +176,9 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
     this.progress = new FileProgressComponent(context.context(), context.tdlib(), TdlibFilesManager.DOWNLOAD_FLAG_FILE, hasPreview && TGMimeType.isImageMimeType(doc.mimeType), message != null ? message.chatId : context.getChatId(), message != null ? message.id : context.getId());
     this.progress.setBackgroundColorProvider(context);
     this.progress.setSimpleListener(this);
-    this.progress.setDocumentMetadata(doc, !hasPreview);
-    if (hasPreview) {
+    boolean hasImmediatePreview = hasPreview && !(preview instanceof ImagePdfThumbFile);
+    this.progress.setDocumentMetadata(doc, !hasImmediatePreview);
+    if (hasImmediatePreview) {
       this.progress.setBackgroundColor(0x44000000);
     } else {
       this.progress.setBackgroundColorId(TdlibAccentColor.getFileColorId(doc, context.isOutgoingBubble()));
@@ -715,6 +726,18 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
       }*/
     }
 
+    if (this.preview instanceof ImagePdfThumbFile && doc != null) {
+      if (!preview.needPlaceholder()) {
+        progress.setBackgroundColor(0x44000000);
+        progress.setDownloadedIconRes(0, false);
+      } else {
+        progress.setBackgroundColorId(
+          TdlibAccentColor.getFileColorId(doc, context.isOutgoingBubble())
+        );
+        progress.setDownloadedIconRes(R.drawable.baseline_insert_drive_file_24, false);
+      }
+    }
+
     progress.setRequestedAlpha(alpha);
     progress.setBounds(startX, startY, startX + previewSize, startY + previewSize);
     progress.draw(view, c);
@@ -847,6 +870,26 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
     if (needProgress()) {
       setSubtitle(buildSubtitle());
     }
+    if (
+      state == TdlibFilesManager.STATE_DOWNLOADED_OR_UPLOADED &&
+      !hasPreview &&
+      doc != null &&
+      doc.thumbnail == null &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+      TD.isFileLoaded(file) &&
+      isPdfDocument(doc)
+    ) {
+      hasPreview = true;
+      preview = createFullPreview(new ImagePdfThumbFile(context.tdlib(), file), doc.mimeType);
+      context.invalidateContentReceiver();
+    }
+  }
+
+  private static boolean isPdfDocument (@NonNull TdApi.Document doc) {
+    return
+      "application/pdf".equalsIgnoreCase(doc.mimeType) ||
+      "application/pdf".equals(U.resolveMimeType(doc.fileName)) ||
+      "application/pdf".equals(U.resolveMimeType(doc.document.local.path));
   }
 
   @Override

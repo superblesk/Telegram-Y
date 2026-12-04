@@ -3456,9 +3456,13 @@ public class ShareController extends TelegramViewController<ShareController.Args
         }
         case MODE_FILES  : {
           List<TdApi.InputMessageContent> contents = new ArrayList<>(args.files.length);
+          boolean isSecret = ChatId.isSecret(chatId);
           for (FileInfo fileInfo : args.files) {
-            TdApi.InputMessageDocument document = new TdApi.InputMessageDocument(new TdApi.InputDocument(TD.createInputFile(fileInfo.path), null, false), null);
-            contents.add(document);
+            TdApi.InputMessageDocument document = new TdApi.InputMessageDocument(
+              new TdApi.InputDocument(TD.createInputFile(fileInfo.path), null, false),
+              null
+            );
+            contents.add(tdlib.filegen().createThumbnail(document, isSecret));
           }
           TdApi.Function<?> function;
           if (contents.size() == 1) {

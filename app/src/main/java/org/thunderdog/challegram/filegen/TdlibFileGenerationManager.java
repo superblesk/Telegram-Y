@@ -406,6 +406,7 @@ public final class TdlibFileGenerationManager {
       conversion.startsWith(GenerationInfo.TYPE_PHOTO_THUMB) ? GenerationInfo.TYPE_PHOTO_THUMB :
       conversion.startsWith(GenerationInfo.TYPE_VIDEO_THUMB) ? GenerationInfo.TYPE_VIDEO_THUMB :
       conversion.startsWith(GenerationInfo.TYPE_MUSIC_THUMB) ? GenerationInfo.TYPE_MUSIC_THUMB :
+      conversion.startsWith(GenerationInfo.TYPE_PDF_THUMB) ? GenerationInfo.TYPE_PDF_THUMB :
       null;
     if (thumbPrefix != null) {
       String dataConversion = conversion.substring(thumbPrefix.length());
@@ -425,7 +426,8 @@ public final class TdlibFileGenerationManager {
       int type =
         thumbPrefix.equals(GenerationInfo.TYPE_PHOTO_THUMB) ? ThumbGenerationInfo.TYPE_PHOTO :
         thumbPrefix.equals(GenerationInfo.TYPE_VIDEO_THUMB) ? ThumbGenerationInfo.TYPE_VIDEO :
-        /*thumbPrefix.equals(GenerationInfo.TYPE_MUSIC_THUMB) ?*/ ThumbGenerationInfo.TYPE_MUSIC;
+        thumbPrefix.equals(GenerationInfo.TYPE_PDF_THUMB) ? ThumbGenerationInfo.TYPE_PDF :
+        ThumbGenerationInfo.TYPE_MUSIC;
       ThumbGenerationInfo generationInfo = new ThumbGenerationInfo(generationId, originalPath, destinationPath, type, dataConversion);
       if (!dataConversion.isEmpty() && type == ThumbGenerationInfo.TYPE_VIDEO) {
         VideoGenerationInfo.parseConversion(generationInfo, dataConversion);
@@ -1222,6 +1224,9 @@ public final class TdlibFileGenerationManager {
         case ThumbGenerationInfo.TYPE_MUSIC:
           generateAudioThumb(info, originalPath, resolution);
           break;
+        case ThumbGenerationInfo.TYPE_PDF:
+          generatePdfThumb(info, originalPath, resolution);
+          break;
         default:
           throw new IllegalArgumentException("type == " + info.getType());
       }
@@ -1322,6 +1327,31 @@ public final class TdlibFileGenerationManager {
     // bitmap = rotateBitmap(bitmap, outputRotation);
 
     compress(info, bitmap, 89, false);
+  }
+
+  private void generatePdfThumb (ThumbGenerationInfo info, String originalPath, int resolution) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      final String source = PdfThumbnailRenderer.resolveSource(originalPath, info.conversion);
+      getContentExecutor().execute(() -> {
+        try {
+          Bitmap bitmap = PdfThumbnailRenderer.render(source, resolution);
+          if (bitmap == null) {
+            failGeneration(info, ERROR_APP_FAILURE, "Could not render pdf page");
+            return;
+          }
+          try {
+            compress(info, bitmap, 89, false);
+          } finally {
+            bitmap.recycle();
+          }
+        } catch (Throwable t) {
+          Log.e("Cannot generate pdf thumb", t);
+          failGeneration(info, ERROR_APP_FAILURE, "Failed to generate pdf thumb");
+        }
+      });
+    } else {
+      failGeneration(info, ERROR_APP_FAILURE, "PDF thumbnails require Lollipop");
+    }
   }
 
   public static Bitmap rotateBitmap (Bitmap bitmap, int outputRotation) {
@@ -1616,8 +1646,16 @@ public final class TdlibFileGenerationManager {
               if (mimeType.startsWith("audio/") && originalConversion == null) {
                 return ThumbGenerationInfo.makeConversion(ThumbGenerationInfo.TYPE_MUSIC, null, resolution);
               }
-              if (mimeType.startsWith("application/pdf")) {
-                // TODO PDF
+              if (
+                mimeType.equals("application/pdf") &&
+                (originalConversion == null || originalConversion.startsWith("content://")) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+              ) {
+                return ThumbGenerationInfo.makeConversion(
+                  ThumbGenerationInfo.TYPE_PDF,
+                  originalConversion,
+                  resolution
+                );
               }
             }
             return null;
@@ -1662,7 +1700,20 @@ public final class TdlibFileGenerationManager {
                   U.closeRetriever(retriever);
                 }
               } else if (mimeType.equals("application/pdf")) {
-                // TODO pdf
+                int[] size = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP ?
+                  PdfThumbnailRenderer.getSize(
+                    PdfThumbnailRenderer.resolveSource(
+                      thumbnail.originalPath,
+                      thumbnail.conversion
+                    ),
+                    resolution
+                  ) :
+                  null;
+                if (size == null) {
+                  break;
+                }
+                width = size[0];
+                height = size[1];
               }
             }
             document.thumbnail = newThumbnail(thumbnail, resolution, width, height);

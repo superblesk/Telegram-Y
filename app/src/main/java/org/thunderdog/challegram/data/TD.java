@@ -1441,7 +1441,9 @@ public class TD {
       boolean isMedia = !StringUtils.isEmpty(mimeType) && (
         mimeType.startsWith("audio/") ||
         mimeType.startsWith("video/") ||
-        mimeType.startsWith("image/")
+        mimeType.startsWith("image/") ||
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+          mimeType.equals("application/pdf"))
       );
       if (isMedia) {
         return true;
@@ -1616,8 +1618,16 @@ public class TD {
               if (!StringUtils.isEmpty(mimeType)) {
                 String originalExtension = U.getExtension(path);
                 if (!BuildConfig.THEME_FILE_EXTENSION.equals(originalExtension)) {
+                  String fileExtension = U.getExtension(fileName);
+                  String fileMimeType = TGMimeType.mimeTypeForExtension(fileExtension);
                   String extension = TGMimeType.extensionForMimeType(mimeType);
-                  if (!StringUtils.isEmpty(extension) && StringUtils.isEmpty(U.getExtension(fileName))) {
+                  if (
+                    !StringUtils.isEmpty(extension) &&
+                    !extension.equalsIgnoreCase(fileExtension) &&
+                    !"bin".equals(extension) &&
+                    !BuildConfig.THEME_FILE_EXTENSION.equals(fileExtension) &&
+                    !StringUtils.equalsOrBothEmpty(fileMimeType, mimeType)
+                  ) {
                     fileName = fileName + "." + extension;
                   }
                 }

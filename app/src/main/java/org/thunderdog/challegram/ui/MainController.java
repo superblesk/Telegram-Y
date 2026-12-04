@@ -74,6 +74,7 @@ import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.emoji.Emoji;
+import org.thunderdog.challegram.filegen.PdfThumbnailRenderer;
 import org.thunderdog.challegram.filegen.PhotoGenerationInfo;
 import org.thunderdog.challegram.filegen.VideoGenerationInfo;
 import org.thunderdog.challegram.loader.ImageReader;
@@ -2302,6 +2303,12 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
 
     TD.FileInfo info = new TD.FileInfo();
     TdApi.InputFile file = TD.createInputFile(filePath, mimeType, info);
+    if (
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+      "application/pdf".equals(info.mimeType)
+    ) {
+      PdfThumbnailRenderer.preloadSize(filePath);
+    }
 
     out.add(TD.toInputMessageContent(filePath, file, info, messageCaption, false, false));
     return messageCaption != null;
@@ -2318,8 +2325,22 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
         @Override
         public void generateFunctionsForChat (long chatId, TdApi.Chat chat, TdApi.MessageSendOptions sendOptions, ArrayList<TdApi.Function<?>> functions) {
           List<TdApi.InputMessageContent> album = null;
-          for (TdApi.InputMessageContent content : contents) {
-            content = tdlib.filegen().createThumbnail(content, ChatId.isSecret(chatId));
+          boolean isSecret = ChatId.isSecret(chatId);
+          for (TdApi.InputMessageContent originalContent : contents) {
+            TdApi.InputMessageContent content = originalContent;
+            if (content.getConstructor() == TdApi.InputMessageDocument.CONSTRUCTOR) {
+              TdApi.InputMessageDocument source = (TdApi.InputMessageDocument) content;
+              TdApi.InputDocument doc = source.document;
+              content = new TdApi.InputMessageDocument(
+                new TdApi.InputDocument(
+                  doc.document,
+                  doc.thumbnail,
+                  doc.disableContentTypeDetection
+                ),
+                source.caption
+              );
+            }
+            content = tdlib.filegen().createThumbnail(content, isSecret);
             if (mergeAlbum) {
               int combineMode = TD.getCombineMode(content);
               if (combineMode == TD.COMBINE_MODE_MEDIA) {

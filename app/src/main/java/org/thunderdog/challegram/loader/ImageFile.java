@@ -54,6 +54,7 @@ public class ImageFile {
   public static final byte TYPE_PERSISTENT = (byte) 4;
   public static final byte TYPE_MP3 = (byte) 5;
   public static final byte TYPE_VIDEO_THUMB = (byte) 6;
+  public static final byte TYPE_PDF_THUMB = (byte) 7;
 
   private static final int FLAG_WEBP = 1;
   private static final int FLAG_NO_CACHE = 1 << 1;

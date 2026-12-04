@@ -72,6 +72,7 @@ public class ImageActor implements ImageReader.Listener, AudioController.ApicLis
       file instanceof ImageFileLocal ||
       file instanceof ImageMp3File ||
       file instanceof ImageVideoThumbFile ||
+      file instanceof ImagePdfThumbFile ||
       file instanceof ImageFilteredFile ||
       file instanceof ImageApicFile;
   }
