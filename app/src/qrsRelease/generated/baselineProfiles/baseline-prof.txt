@@ -23456,3 +23456,17 @@ HSPLtgx/td/client/TdlibTime;-><init>(Lorg/drinkless/tdlib/TdApi$OptionValue;)V
 HSPLtgx/td/client/TdlibTime;->currentTimeMillis()J
 Ltgx/td/data/HlsVideo;
 Ltgx/td/data/MessageWithProperties;
+Lio/github/pytgcalls/NTgCalls;
+Lorg/pytgcalls/ntgcallsx/CallInterface;
+Lorg/pytgcalls/ntgcallsx/NTgCallsInterface;
+Lorg/pytgcalls/ntgcallsx/VoIPFloatingLayout;
+Lorg/pytgcalls/ntgcallsx/VoIPTextureView;
+Lorg/thunderdog/challegram/filegen/PdfThumbnailRenderer;
+HSPLorg/thunderdog/challegram/filegen/PdfThumbnailRenderer;->getSize(Ljava/lang/String;I)[I
+HSPLorg/thunderdog/challegram/filegen/PdfThumbnailRenderer;->preloadSize(Ljava/lang/String;)V
+HSPLorg/thunderdog/challegram/filegen/PdfThumbnailRenderer;->render(Ljava/lang/String;I)Landroid/graphics/Bitmap;
+HSPLorg/thunderdog/challegram/filegen/PdfThumbnailRenderer;->resolveSource(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+Lorg/thunderdog/challegram/loader/ImagePdfThumbFile;
+HSPLorg/thunderdog/challegram/loader/ImagePdfThumbFile;-><init>(Lorg/thunderdog/challegram/telegram/Tdlib;Lorg/drinkless/tdlib/TdApi$File;)V
+HSPLorg/thunderdog/challegram/loader/ImagePdfThumbFile;->buildImageKey()Ljava/lang/String;
+HSPLorg/thunderdog/challegram/loader/ImagePdfThumbFile;->getType()B
