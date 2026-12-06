@@ -775,7 +775,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
       @Override
       public boolean onTouchEvent (MotionEvent event) {
         if (event.getAction() == MotionEvent.ACTION_DOWN &&
-          (emojiExpandFactor != 0f || !isEmojiVisible || uiHidden || uiVisibilityFactor < .5f)) {
+          !canInteractWithEmoji(isEmojiVisible, uiHidden, uiVisibilityFactor, emojiExpandFactor)) {
           return false;
         }
         return super.onTouchEvent(event);
@@ -1151,7 +1151,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   public void handleMenuClick (int viewId) {
     if (viewId == R.id.btn_emoji) {
-      if (isEmojiVisible && !uiHidden && uiVisibilityFactor >= .5f) {
+      if (canInteractWithEmoji(isEmojiVisible, uiHidden, uiVisibilityFactor, 0f)) {
         pendingEmojiTooltip = false;
         emojiTooltipShown = true;
         Settings.instance().setCallEmojiHintShown(true);
@@ -2108,16 +2108,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
       hideEmojiTooltip();
     } else if (StringUtils.isEmpty(emojiViewSmall.getText())) {
       TdApi.CallStateReady ready = (TdApi.CallStateReady) call.state;
-
-      StringBuilder b = new StringBuilder();
-      for (String emoji : ready.emojis) {
-        if (b.length() > 0) {
-          b.append("  ");
-        }
-        b.append(emoji);
-      }
-
-      CharSequence result = Emoji.instance().replaceEmoji(b.toString());
+      CharSequence result = Emoji.instance().replaceEmoji(formatEncryptionEmojis(ready.emojis));
 
       emojiViewSmall.setText(result);
       emojiViewBig.setText(result);
@@ -2135,15 +2126,60 @@ public class CallController extends ViewController<CallController.Arguments> imp
     }
   }
 
-  private boolean canShowEmojiTooltip () {
+  static String formatEncryptionEmojis (@Nullable String[] emojis) {
+    if (emojis == null || emojis.length == 0) {
+      return "";
+    }
+    StringBuilder b = new StringBuilder();
+    for (String emoji : emojis) {
+      if (StringUtils.isEmpty(emoji)) {
+        continue;
+      }
+      if (b.length() > 0) {
+        b.append("  ");
+      }
+      b.append(emoji);
+    }
+    return b.toString();
+  }
+
+  static boolean canInteractWithEmoji (
+    boolean isEmojiVisible,
+    boolean uiHidden,
+    float uiVisibilityFactor,
+    float emojiExpandFactor
+  ) {
+    return isEmojiVisible && !uiHidden && uiVisibilityFactor >= .5f && emojiExpandFactor == 0f;
+  }
+
+  static boolean shouldShowEmojiTooltip (
+    boolean pendingEmojiTooltip,
+    boolean isDestroyed,
+    boolean isFocused,
+    boolean isEmojiVisible,
+    boolean isEmojiExpanded,
+    boolean uiHidden,
+    @Nullable CharSequence emojiText
+  ) {
     return pendingEmojiTooltip &&
-      !isDestroyed() &&
-      isFocused() &&
+      !isDestroyed &&
+      isFocused &&
       isEmojiVisible &&
       !isEmojiExpanded &&
       !uiHidden &&
-      emojiViewSmall != null &&
-      !StringUtils.isEmpty(emojiViewSmall.getText());
+      !StringUtils.isEmpty(emojiText);
+  }
+
+  private boolean canShowEmojiTooltip () {
+    return emojiViewSmall != null && shouldShowEmojiTooltip(
+      pendingEmojiTooltip,
+      isDestroyed(),
+      isFocused(),
+      isEmojiVisible,
+      isEmojiExpanded,
+      uiHidden,
+      emojiViewSmall.getText()
+    );
   }
 
   private void maybeShowEmojiTooltip () {
