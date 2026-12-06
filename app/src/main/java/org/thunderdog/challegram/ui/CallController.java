@@ -240,6 +240,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
   private CallSettings callSettings;
   private boolean hadEmojiSinceStart;
   private boolean emojiTooltipShown;
+  private boolean pendingEmojiTooltip;
   private TooltipInfo emojiTooltip;
 
   @Override
@@ -499,7 +500,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
           case MotionEvent.ACTION_UP: {
             float dx = event.getX() - downX;
             float dy = event.getY() - downY;
-            if (emojiExpandFactor == 1f && isEmojiExpanded) {
+            if (isEmojiExpanded) {
               setEmojiExpanded(false);
             } else if (dx * dx + dy * dy <= touchSlop * touchSlop &&
               isVideoUiActive() &&
@@ -773,7 +774,11 @@ public class CallController extends ViewController<CallController.Arguments> imp
     emojiViewSmall = new EmojiTextView(context) {
       @Override
       public boolean onTouchEvent (MotionEvent event) {
-        return (event.getAction() != MotionEvent.ACTION_DOWN || emojiExpandFactor == 0f) && super.onTouchEvent(event);
+        if (event.getAction() == MotionEvent.ACTION_DOWN &&
+          (emojiExpandFactor != 0f || !isEmojiVisible || uiHidden || uiVisibilityFactor < .5f)) {
+          return false;
+        }
+        return super.onTouchEvent(event);
       }
     };
     emojiViewSmall.setScrollDisabled(true);
@@ -1031,6 +1036,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     super.onCleanAfterHide();
     callUiVisible = false;
     UI.cancel(hideUiRunnable);
+    hideEmojiTooltip();
     setUiHidden(false, false);
     setKeepScreenOn(false);
     stopPreCallCameraPreview();
@@ -1145,9 +1151,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   public void handleMenuClick (int viewId) {
     if (viewId == R.id.btn_emoji) {
-      if (isEmojiVisible) {
+      if (isEmojiVisible && !uiHidden && uiVisibilityFactor >= .5f) {
+        pendingEmojiTooltip = false;
+        emojiTooltipShown = true;
+        Settings.instance().setCallEmojiHintShown(true);
+        hideEmojiTooltip();
         setEmojiExpanded(true);
-        showEmojiTooltip();
       }
     } else if (viewId == R.id.btn_mute) {
       if (!TD.isFinished(call)) {
@@ -1720,6 +1729,9 @@ public class CallController extends ViewController<CallController.Arguments> imp
   public void onUserUpdated (final TdApi.User user) {
     tdlib.ui().post(() -> {
       if (!isDestroyed()) {
+        if (call != null && user.id == call.userId) {
+          this.user = user;
+        }
         setTexts();
       }
     });
@@ -1968,6 +1980,9 @@ public class CallController extends ViewController<CallController.Arguments> imp
       return;
     }
     this.uiHidden = hidden;
+    if (hidden) {
+      hideEmojiTooltip();
+    }
     float target = hidden ? 0f : 1f;
     if (animated) {
       if (uiVisibilityAnimator == null) {
@@ -2088,7 +2103,10 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
   private void updateEmoji () {
     boolean emojiVisible = (call.state.getConstructor() == TdApi.CallStateReady.CONSTRUCTOR);
-    if (emojiVisible && StringUtils.isEmpty(emojiViewSmall.getText())) {
+    if (!emojiVisible) {
+      pendingEmojiTooltip = false;
+      hideEmojiTooltip();
+    } else if (StringUtils.isEmpty(emojiViewSmall.getText())) {
       TdApi.CallStateReady ready = (TdApi.CallStateReady) call.state;
 
       StringBuilder b = new StringBuilder();
@@ -2107,30 +2125,68 @@ public class CallController extends ViewController<CallController.Arguments> imp
       if (!hadEmojiSinceStart &&
         !emojiTooltipShown &&
         !Settings.instance().wasCallEmojiHintShown()) {
-        emojiTooltipShown = true;
-        Settings.instance().setCallEmojiHintShown(true);
-        showEmojiTooltip();
+        pendingEmojiTooltip = true;
       }
     }
     updateEmojiFactors();
     setEmojiVisible(emojiVisible, isFocused());
+    if (emojiVisible) {
+      maybeShowEmojiTooltip();
+    }
+  }
+
+  private boolean canShowEmojiTooltip () {
+    return pendingEmojiTooltip &&
+      !isDestroyed() &&
+      isFocused() &&
+      isEmojiVisible &&
+      !isEmojiExpanded &&
+      !uiHidden &&
+      emojiViewSmall != null &&
+      !StringUtils.isEmpty(emojiViewSmall.getText());
+  }
+
+  private void maybeShowEmojiTooltip () {
+    if (!canShowEmojiTooltip()) {
+      return;
+    }
+    emojiViewSmall.post(() -> {
+      if (!canShowEmojiTooltip()) {
+        return;
+      }
+      pendingEmojiTooltip = false;
+      emojiTooltipShown = true;
+      Settings.instance().setCallEmojiHintShown(true);
+      showEmojiTooltip();
+    });
   }
 
   private void showEmojiTooltip () {
     if (context().tooltipManager() == null || emojiViewSmall == null) {
       return;
     }
-    if (emojiTooltip != null) {
-      emojiTooltip.hideNow();
-    }
+    hideEmojiTooltip();
     emojiTooltip = context().tooltipManager()
       .builder(emojiViewSmall)
       .controller(this)
+      .locate((targetView, outRect) -> outRect.set(
+        targetView.getPaddingLeft(),
+        targetView.getPaddingTop(),
+        targetView.getMeasuredWidth() - targetView.getPaddingRight(),
+        targetView.getMeasuredHeight() - targetView.getPaddingBottom()
+      ))
       .show(
         tdlib,
         Lang.getStringBold(R.string.CallEmojiHint, TD.getUserSingleName(call.userId, user))
       )
       .hideDelayed(3500, TimeUnit.MILLISECONDS);
+  }
+
+  private void hideEmojiTooltip () {
+    if (emojiTooltip != null) {
+      emojiTooltip.hideNow();
+      emojiTooltip = null;
+    }
   }
 
   private boolean isEmojiVisible;
@@ -2166,6 +2222,9 @@ public class CallController extends ViewController<CallController.Arguments> imp
   private void setEmojiExpanded (boolean isExpanded) {
     if (this.isEmojiExpanded != isExpanded) {
       this.isEmojiExpanded = isExpanded;
+      if (isExpanded) {
+        hideEmojiTooltip();
+      }
       if (emojiExpandAnimator == null) {
         emojiExpandAnimator = new FactorAnimator(ANIMATOR_EMOJI_EXPAND_ID, this, new OvershootInterpolator(1.02f), 310l, this.emojiExpandFactor);
       }
@@ -2264,6 +2323,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     }
     tdlib.context().calls().acknowledgeCurrentCall(call.id);
     TGCallService.checkIncomingNotification();
+    maybeShowEmojiTooltip();
   }
 
   @Override
@@ -2316,7 +2376,25 @@ public class CallController extends ViewController<CallController.Arguments> imp
     lastSyncedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
 
     previousCallState = null;
+    hideEmojiTooltip();
+    pendingEmojiTooltip = false;
+    emojiTooltipShown = false;
+    hadEmojiSinceStart = call.state.getConstructor() == TdApi.CallStateReady.CONSTRUCTOR;
+    if (isEmojiExpanded) {
+      setEmojiExpanded(false);
+    }
+    if (emojiViewSmall != null) {
+      emojiViewSmall.setText(null);
+    }
+    if (emojiViewBig != null) {
+      emojiViewBig.setText(null);
+    }
+    boolean userChanged = this.call.userId != call.userId;
     updateCall(call);
+    if (userChanged) {
+      this.user = tdlib.cache().user(call.userId);
+      setTexts();
+    }
     this.callSettings = tdlib.cache().getCallSettings(call.id);
     updateCallButtons();
     if (this.callSettings != null) {
@@ -2344,10 +2422,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     UI.cancel(hideUiRunnable);
     setKeepScreenOn(false);
     stopPreCallCameraPreview();
-    if (emojiTooltip != null) {
-      emojiTooltip.hideNow();
-      emojiTooltip = null;
-    }
+    hideEmojiTooltip();
     cachedLocalCameraState = VoIPFloatingLayout.STATE_GONE;
     cachedRemoteCameraState = VoIPFloatingLayout.STATE_GONE;
     TGCallService service = boundVideoService != null
