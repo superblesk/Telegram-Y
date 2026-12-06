@@ -148,7 +148,7 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
       isPdfDocument(doc)
     ) {
       hasPreview = true;
-      preview = createFullPreview(new ImagePdfThumbFile(context.tdlib(), doc.document), doc.mimeType);
+      preview = createPdfPreview(context.tdlib(), doc.document);
     } else if (doc.thumbnail != null) {
       hasPreview = true;
 
@@ -884,7 +884,7 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
       isPdfDocument(doc)
     ) {
       hasPreview = true;
-      preview = createFullPreview(new ImagePdfThumbFile(context.tdlib(), file), doc.mimeType);
+      preview = createPdfPreview(context.tdlib(), file);
       context.invalidateContentReceiver();
     }
   }
@@ -926,6 +926,15 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
       return createFullPreview(new ImageVideoThumbFile(tdlib, doc.document), doc.mimeType);
     }
     return null;
+  }
+
+  private static ImageFile createPdfPreview (Tdlib tdlib, TdApi.File file) {
+    ImagePdfThumbFile preview = new ImagePdfThumbFile(tdlib, file);
+    preview.setSize(getPreviewSize());
+    preview.setDecodeSquare(true);
+    preview.setNoBlur();
+    preview.setScaleType(ImageFile.CENTER_CROP);
+    return preview;
   }
 
   public static ImageFile createFullPreview (ImageFile preview, String mimeType) {

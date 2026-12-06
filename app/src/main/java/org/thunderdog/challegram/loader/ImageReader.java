@@ -575,10 +575,9 @@ public class ImageReader {
       int resolution = file.getSize() > 0 ?
         file.getSize() :
         TdlibFileGenerationManager.BIG_THUMB_RESOLUTION;
-      bitmap = PdfThumbnailRenderer.render(file.getFilePath(), resolution);
-      if (bitmap != null && file.needDecodeSquare()) {
-        bitmap = cropSquare(bitmap);
-      }
+      bitmap = file.needDecodeSquare() ?
+        PdfThumbnailRenderer.renderSquare(file.getFilePath(), resolution) :
+        PdfThumbnailRenderer.render(file.getFilePath(), resolution);
     }
     listener.onImageLoaded(bitmap != null, bitmap);
   }
