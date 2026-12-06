@@ -504,7 +504,7 @@ public class NTgCallsInterface implements CallInterface {
     return BuildConfig.VERSION_NAME;
   }
 
-  private static @Nullable String findCameraId (List<DeviceInfo> cameras, boolean front) {
+  static @Nullable String findCameraId (List<DeviceInfo> cameras, boolean front) {
     if (cameras.isEmpty()) {
       return null;
     }
