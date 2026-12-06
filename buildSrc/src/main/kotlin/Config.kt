@@ -89,7 +89,7 @@ data class ApplicationConfig(
   val sourceCodeUrl: String,
 
   val applicationVersion: Int,
-  val majorVersion: Int,
+  val versionName: String,
 
   val isExperimentalBuild: Boolean,
   val isHuaweiBuild: Boolean,
@@ -115,7 +115,6 @@ data class ApplicationConfig(
   val pullRequests: List<PullRequest>,
 
   val outputFileNamePrefix: String,
-  val creationDateMillis: Long,
 
   val keystorePropertiesPath: String?
 )
